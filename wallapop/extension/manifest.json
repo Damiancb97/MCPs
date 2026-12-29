@@ -1,0 +1,40 @@
+{
+  "manifest_version": "0.3",
+  "name": "wallapop",
+  "display_name": "Wallapop",
+  "version": "0.1.0",
+  "description": "Analiza precios y prepara anuncios de Wallapop con el MCP de tu servidor.",
+  "long_description": "Se conecta por SSH a serverubuntu@100.66.70.87 y usa el MCP que está en ~/projects/MCPs/wallapop. No guarda contraseñas: usa tu clave SSH.",
+  "author": { "name": "Damián" },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/LEEME.txt",
+    "mcp_config": {
+      "command": "ssh",
+      "args": [
+        "-T",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=10",
+        "-o", "StrictHostKeyChecking=accept-new",
+        "-o", "ServerAliveInterval=30",
+        "serverubuntu@100.66.70.87",
+        "projects/MCPs/wallapop/.venv/bin/wallapop-mcp"
+      ],
+      "env": {}
+    }
+  },
+  "tools": [
+    { "name": "analizar_precios", "description": "Media, mediana y mínimo de los anuncios que le pases" },
+    { "name": "historial_precios", "description": "Estudios de precio anteriores" },
+    { "name": "guardar_borrador", "description": "Guarda un anuncio sin publicarlo" },
+    { "name": "listar_borradores", "description": "Lista los borradores" },
+    { "name": "estado_conexion", "description": "Dice si hay una cuenta Pro conectada" },
+    { "name": "buscar_categoria", "description": "Busca categorías (Pro)" },
+    { "name": "atributos_categoria", "description": "Atributos de una categoría (Pro)" },
+    { "name": "mis_anuncios", "description": "Tus anuncios publicados (Pro)" },
+    { "name": "publicar_borrador", "description": "Publica un borrador tras confirmarlo (Pro)" },
+    { "name": "cambiar_precio", "description": "Cambia el precio de un anuncio (Pro)" },
+    { "name": "gestionar_anuncio", "description": "Reserva o marca como vendido (Pro)" }
+  ],
+  "compatibility": { "platforms": ["win32", "darwin", "linux"] }
+}
