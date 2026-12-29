@@ -9,7 +9,7 @@ from wallapop_mcp import server
 from wallapop_mcp.almacen import Almacen
 from wallapop_mcp.api import ErrorWallapop, Tokens, Wallapop
 from wallapop_mcp import precios
-from wallapop_mcp.precios import Anuncio, analizar, confianza
+from wallapop_mcp.precios import Anuncio, analizar, beneficio, confianza
 
 COMPLETO = dict(
     titulo="Lámpara impresa en 3D", descripcion="Lámpara hecha en PLA, nueva.", precio=20,
@@ -111,6 +111,46 @@ def test_minimo_de_vendedores_fiables():
     ])
     assert r["todos"]["minimo"] == 100 and r["vendedores_fiables"]["minimo"] == 150
     assert r["confianza_vendedores"] == {"media": 1, "alta": 1}
+
+
+def test_compara_mercados():
+    r = analizar([
+        Anuncio(precio=50, valoraciones=5, estado="buen_estado"),
+        Anuncio(precio=70, valoraciones=5, estado="como_nuevo"),
+        Anuncio(precio=40, valoraciones=5, estado="buen_estado", mercado="vinted"),
+        Anuncio(precio=90, valoraciones=5, estado="nuevo_con_etiquetas", mercado="vinted"),
+    ])
+    assert r["por_mercado"]["wallapop"]["usados"]["media"] == 60
+    assert r["por_mercado"]["vinted"]["usados"]["media"] == 40
+    assert r["por_mercado"]["vinted"]["nuevos"]["media"] == 90
+    assert analizar([Anuncio(precio=5, valoraciones=5)])["por_mercado"] is None
+
+
+def test_beneficio():
+    r = beneficio(20, coste=4, envio=3, otros=1, comision_pct=10)
+    assert r["beneficio"] == 10 and r["margen_pct"] == 50 and r["precio_para_no_perder"] == 8.89
+    assert beneficio(10, 0)["rentabilidad_pct"] is None
+    assert beneficio(5, 8)["beneficio"] == -3
+
+
+def test_borrador_de_vinted_no_se_publica(monkeypatch):
+    _, llamadas = falso(monkeypatch, lambda r: httpx.Response(500))
+    largo = {**COMPLETO, "titulo": "x" * 80}
+    with pytest.raises(ValueError, match="admite 50"):
+        server.Borrador(**largo)
+    b = server.guardar_borrador(server.Borrador(**largo, mercado="vinted", talla="M"))
+    assert "como_publicarlo" in b
+    with pytest.raises(server.ToolError, match="a mano"):
+        server.publicar_borrador(b["id"], True)
+    server.guardar_borrador(server.Borrador(**COMPLETO))
+    assert [x["talla"] for x in server.listar_borradores("vinted")] == ["M"]
+    assert llamadas == []
+
+
+def test_borrador_antiguo_sin_mercado_sigue_valiendo():
+    b = Almacen().crear(COMPLETO)
+    assert server.publicar_borrador(b["id"])["vista_previa"]["mercado"] == "wallapop"
+    assert len(server.listar_borradores("wallapop")) == 1
 
 
 def test_precios_sin_validos():

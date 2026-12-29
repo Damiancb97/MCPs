@@ -1,4 +1,4 @@
-"""Servidor MCP: precios, borradores y publicación con la API oficial de Wallapop."""
+"""Servidor MCP para vender en Wallapop y Vinted: precios, borradores y publicación oficial."""
 
 import getpass
 import sys
@@ -8,18 +8,19 @@ from typing import Annotated, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .almacen import Almacen
 from .api import PORTAL, ErrorWallapop, RespuestaIncierta, Tokens, Wallapop
-from .precios import Anuncio, Estado, analizar
+from .precios import AYUDA_ESTADO, Anuncio, Estado, Mercado, analizar, beneficio
 
 mcp = MCPServer(
     "wallapop",
     instructions=(
-        "Ayuda a vender en Wallapop: valorar un producto, preparar el anuncio y publicarlo.\n"
-        "- Este servidor NO busca anuncios de otros: las condiciones de Wallapop prohíben extraerlos"
-        " de forma automática. analizar_precios trabaja con los que se le pasen.\n"
+        "Ayuda a vender en Wallapop y Vinted: valorar un producto, compararlo entre mercados y"
+        " preparar el anuncio. Publicar solo es posible en Wallapop; en Vinted lo sube la persona.\n"
+        "- Este servidor NO busca anuncios de otros: las condiciones de Wallapop y Vinted prohíben"
+        " extraerlos de forma automática. analizar_precios trabaja con los que se le pasen.\n"
         "- No inventes el estado, los accesorios ni el funcionamiento del producto: pregúntalo.\n"
         "- Antes de publicar, cambiar un precio o marcar algo como vendido, enseña a la persona"
         " exactamente qué se va a hacer y espera su sí."
@@ -31,11 +32,19 @@ LOCAL = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world
 PUBLICA = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
 
 
+# Máximo de caracteres de título y descripción
+LIMITES = {"wallapop": (50, 640), "vinted": (100, 2000)}
+
+
 class Borrador(BaseModel):
-    titulo: str = Field(min_length=3, max_length=50)
-    descripcion: str = Field(min_length=10, max_length=640)
+    mercado: Mercado = "wallapop"
+    titulo: str = Field(min_length=5, description="Máximo 50 en Wallapop y 100 en Vinted")
+    descripcion: str = Field(min_length=10, description="Máximo 640 en Wallapop y 2000 en Vinted")
     precio: float = Field(gt=0, le=20000)
-    estado: Estado | None = None
+    estado: Estado | None = Field(None, description=AYUDA_ESTADO)
+    marca: str | None = None
+    talla: str | None = None
+    color: str | None = None
     categoria_id: str | None = Field(None, description="Id asignable, de buscar_categoria")
     atributos: dict[str, str | int | float | list[str]] = Field(
         default_factory=dict,
@@ -47,6 +56,14 @@ class Borrador(BaseModel):
     )
     envio: bool = True
     peso_max_kg: Literal[1, 2, 5, 10, 20, 30] | None = None
+
+    @model_validator(mode="after")
+    def _largos(self):
+        for campo, maximo in zip(("titulo", "descripcion"), LIMITES[self.mercado]):
+            largo = len(getattr(self, campo))
+            if largo > maximo:
+                raise ValueError(f"{campo}: {largo} caracteres; {self.mercado} admite {maximo}")
+        return self
 
 
 def _errores(f):
@@ -118,6 +135,19 @@ def historial_precios(producto: str) -> list[dict]:
     return Almacen().estudios(producto)
 
 
+@mcp.tool(annotations=LEE)
+@_errores
+def calcular_beneficio(
+    precio_venta: Annotated[float, Field(gt=0)],
+    coste: Annotated[float, Field(ge=0, description="Lo que costó comprarlo o fabricarlo")],
+    envio: Annotated[float, Field(ge=0, description="Solo si lo paga el vendedor")] = 0,
+    otros: Annotated[float, Field(ge=0, description="Embalaje, luz, promoción...")] = 0,
+    comision_pct: Annotated[float, Field(ge=0, lt=100, description="Si la paga el vendedor")] = 0,
+) -> dict:
+    """Beneficio, margen y precio mínimo para no perder dinero. No incluye impuestos."""
+    return beneficio(precio_venta, coste, envio, otros, comision_pct)
+
+
 # --- Borradores ------------------------------------------------------------
 
 @mcp.tool(annotations=LOCAL)
@@ -127,14 +157,17 @@ def guardar_borrador(borrador: Borrador, borrador_id: int | None = None) -> dict
     datos = borrador.model_dump()
     a = Almacen()
     r = a.editar(borrador_id, datos) if borrador_id is not None else a.crear(datos)
+    if borrador.mercado != "wallapop":
+        return {**r, "como_publicarlo": "A mano: su API oficial solo admite empresas aprobadas."}
     return {**r, "falta_para_publicar_por_api": _faltan(borrador)}
 
 
 @mcp.tool(annotations=LEE)
 @_errores
-def listar_borradores() -> list[dict]:
-    """Todos los borradores, con su estado de publicación."""
-    return Almacen().listar()
+def listar_borradores(mercado: Mercado | None = None) -> list[dict]:
+    """Los borradores guardados, con su estado de publicación."""
+    todos = Almacen().listar()
+    return [b for b in todos if mercado is None or b.get("mercado", "wallapop") == mercado]
 
 
 # --- API oficial (requiere Wallapop Pro) -----------------------------------
@@ -147,7 +180,8 @@ def estado_conexion() -> dict:
         return {
             "conectado": False,
             "funciona_sin_conectar": [
-                "analizar_precios", "historial_precios", "guardar_borrador", "listar_borradores",
+                "analizar_precios", "historial_precios", "calcular_beneficio", "guardar_borrador",
+                "listar_borradores",
             ],
             "para_conectar": "Suscripción Pro y ejecutar 'wallapop-mcp login' en el servidor.",
         }
@@ -196,6 +230,8 @@ def publicar_borrador(borrador_id: int, confirmado: bool = False) -> dict:
     a = Almacen()
     guardado = a.ver(borrador_id)
     b = Borrador.model_validate({k: v for k, v in guardado.items() if k in Borrador.model_fields})
+    if b.mercado != "wallapop":
+        raise ValueError(f"El borrador {borrador_id} es de {b.mercado}: hay que subirlo a mano.")
     if faltan := _faltan(b):
         raise ValueError("Al borrador le falta: " + ", ".join(faltan) + ".")
     if not confirmado:

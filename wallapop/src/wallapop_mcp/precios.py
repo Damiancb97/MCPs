@@ -1,4 +1,4 @@
-"""Estudio de precios. No depende de Wallapop: vale igual para Vinted u otros."""
+"""Estudio de precios y cálculo de beneficio, comunes a todos los mercados."""
 
 from collections import Counter
 from datetime import date
@@ -7,19 +7,26 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+Mercado = Literal["wallapop", "vinted"]
 Estado = Literal[
-    "sin_abrir", "nuevo", "en_su_caja", "como_nuevo", "buen_estado", "aceptable", "averiado"
+    "sin_abrir", "nuevo", "nuevo_con_etiquetas", "nuevo_sin_etiquetas", "en_su_caja",
+    "como_nuevo", "buen_estado", "aceptable", "averiado",
 ]
-NUEVOS = {"sin_abrir", "nuevo"}
+AYUDA_ESTADO = (
+    "En Vinted: 'Muy bueno' es como_nuevo, 'Bueno' es buen_estado, 'Satisfactorio' es aceptable"
+    " y lo que no funciona del todo es averiado"
+)
+NUEVOS = {"sin_abrir", "nuevo", "nuevo_con_etiquetas", "nuevo_sin_etiquetas"}
 CARO = 200  # euros a partir de los que una cuenta nueva merece cuidado
 
 
 class Anuncio(BaseModel):
     """Un anuncio visto en el mercado."""
 
-    precio: float = Field(gt=0, description="Precio pedido, en euros")
+    precio: float = Field(gt=0, description="Precio del artículo en euros, sin envío ni comisión")
+    mercado: Mercado = "wallapop"
     titulo: str = ""
-    estado: Estado | None = Field(None, description="Estado que declara el vendedor, si se sabe")
+    estado: Estado | None = Field(None, description=f"Estado que declara el vendedor, si se sabe. {AYUDA_ESTADO}")
     valoraciones: int | None = Field(
         None, ge=0, description="Número de reseñas del vendedor. Vacío si no se sabe"
     )
@@ -136,8 +143,19 @@ def analizar(
     sin_estado = sum(a.estado is None for a in validos)
     if sin_estado:
         avisos.append(f"{sin_estado} anuncios sin estado: solo cuentan en 'todos'.")
+    mercados = sorted({a.mercado for a in validos})
+    if len(mercados) > 1:
+        avisos.append("Compara 'por_mercado' con cuidado si los estados o los lotes son distintos.")
     return {
+        "mercados": mercados,
         "todos": _grupo(validos),
+        "por_mercado": {
+            m: {
+                "usados": _grupo([a for a in usados if a.mercado == m and not a.con_extras]),
+                "nuevos": _grupo([a for a in nuevos if a.mercado == m and not a.con_extras]),
+            }
+            for m in mercados
+        } if len(mercados) > 1 else None,
         "usados": _grupo([a for a in usados if not a.con_extras]),
         "usados_con_extras": _grupo([a for a in usados if a.con_extras]),
         "nuevos": _grupo([a for a in nuevos if not a.con_extras]),
@@ -147,4 +165,21 @@ def analizar(
         "alertas": _alertas(validos),
         "descartados": {k: v for k, v in descartes.items() if v},
         "avisos": avisos,
+    }
+
+
+def beneficio(
+    precio_venta: float, coste: float, envio: float = 0, otros: float = 0, comision_pct: float = 0
+) -> dict:
+    """Lo que queda tras vender. Los gastos son solo los que paga el vendedor."""
+    comision = precio_venta * comision_pct / 100
+    fijos = coste + envio + otros
+    neto = precio_venta - comision - fijos
+    return {
+        "beneficio": round(neto, 2),
+        "comision": round(comision, 2),
+        "gastos_totales": round(fijos + comision, 2),
+        "margen_pct": round(neto / precio_venta * 100, 1),
+        "rentabilidad_pct": round(neto / fijos * 100, 1) if fijos else None,
+        "precio_para_no_perder": round(fijos / (1 - comision_pct / 100), 2),
     }
