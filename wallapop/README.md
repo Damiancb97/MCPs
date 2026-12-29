@@ -1,13 +1,13 @@
 # wallapop-mcp
 
-Ayuda a vender en Wallapop y Vinted desde Claude. Se llama `wallapop` porque empezó por ahí.
+Ayuda a vender en Wallapop desde Claude. Para Vinted está [vinted](../vinted/).
 
 | Herramienta | Qué hace | ¿Necesita Pro? |
 |---|---|---|
 | `analizar_precios` | Media, mediana y mínimo de los anuncios que le pases, sin duplicados, reservados, averiados ni vendedores sin reseñas. Avisa de los sospechosos | No |
 | `historial_precios` | Estudios anteriores de un producto | No |
 | `calcular_beneficio` | Beneficio, margen y precio mínimo para no perder | No |
-| `guardar_borrador`, `listar_borradores` | Anuncios de Wallapop o Vinted preparados sin publicar | No |
+| `guardar_borrador`, `listar_borradores` | Anuncios preparados sin publicar | No |
 | `estado_conexion` | Si hay cuenta conectada y cuántos anuncios admite | No |
 | `buscar_categoria`, `atributos_categoria` | Datos que pide Wallapop para publicar | Sí |
 | `publicar_borrador` | Vista previa y, tras confirmar, publicación | Sí |
@@ -18,12 +18,6 @@ Ayuda a vender en Wallapop y Vinted desde Claude. Se llama `wallapop` porque emp
 No busca anuncios de otros vendedores. Las condiciones de uso de Wallapop (3.1.2, puntos 15 y 17)
 prohíben extraer contenido con herramientas automáticas y usar bots sin autorización, y la API
 oficial no ofrece esa búsqueda. Haz tú la búsqueda y pásale a Claude el texto copiado o capturas.
-
-## Vinted
-
-Comparte precios, comparación entre mercados, beneficio y borradores. Ni busca ni publica: sus
-condiciones (cláusula 6) prohíben bots, scrapers y extracción de datos sin permiso, y su API oficial,
-[Vinted Pro Integrations](https://pro-docs.svc.vinted.com/), solo admite empresas Pro aprobadas.
 
 ## Confianza del vendedor
 

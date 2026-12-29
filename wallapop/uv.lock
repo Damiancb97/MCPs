@@ -811,6 +811,20 @@ wheels = [
 ]
 
 [[package]]
+name = "ventas-comun"
+version = "0.1.0"
+source = { editable = "../comun" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
 name = "wallapop-mcp"
 version = "0.1.0"
 source = { editable = "." }
@@ -818,6 +832,7 @@ dependencies = [
     { name = "httpx" },
     { name = "mcp" },
     { name = "pydantic" },
+    { name = "ventas-comun" },
 ]
 
 [package.dev-dependencies]
@@ -830,6 +845,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=2.4,<3" },
     { name = "pydantic", specifier = ">=2" },
+    { name = "ventas-comun", editable = "../comun" },
 ]
 
 [package.metadata.requires-dev]

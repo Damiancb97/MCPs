@@ -1,0 +1,61 @@
+{
+  "manifest_version": "0.3",
+  "name": "vinted",
+  "display_name": "Vinted",
+  "version": "0.1.0",
+  "description": "Analiza precios y prepara anuncios de Vinted con el MCP de tu servidor.",
+  "long_description": "Se conecta por SSH a serverubuntu@100.66.70.87 y usa el MCP que está en ~/projects/MCPs/vinted. No guarda contraseñas: usa tu clave SSH.",
+  "author": {
+    "name": "Damián"
+  },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/LEEME.txt",
+    "mcp_config": {
+      "command": "ssh",
+      "args": [
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "ServerAliveInterval=30",
+        "serverubuntu@100.66.70.87",
+        "projects/MCPs/vinted/.venv/bin/vinted-mcp"
+      ],
+      "env": {}
+    }
+  },
+  "tools": [
+    {
+      "name": "analizar_precios",
+      "description": "Media, mediana y mínimo de los anuncios que le pases"
+    },
+    {
+      "name": "historial_precios",
+      "description": "Estudios de precio anteriores"
+    },
+    {
+      "name": "calcular_beneficio",
+      "description": "Beneficio y precio mínimo para no perder"
+    },
+    {
+      "name": "guardar_borrador",
+      "description": "Guarda un anuncio para subirlo a mano"
+    },
+    {
+      "name": "listar_borradores",
+      "description": "Lista los borradores"
+    }
+  ],
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin",
+      "linux"
+    ]
+  }
+}

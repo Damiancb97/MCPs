@@ -8,8 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-def ruta_db() -> Path:
-    base = os.environ.get("WALLAPOP_MCP_DATOS") or "~/.local/share/wallapop-mcp"
+def ruta_db(nombre: str) -> Path:
+    """Cada MCP guarda lo suyo. WALLAPOP_MCP_DATOS o VINTED_MCP_DATOS cambian la carpeta."""
+    base = os.environ.get(nombre.upper().replace("-", "_") + "_DATOS") or f"~/.local/share/{nombre}"
     carpeta = Path(base).expanduser()
     carpeta.mkdir(parents=True, exist_ok=True, mode=0o700)
     return carpeta / "ventas.db"
@@ -20,8 +21,8 @@ def _ahora() -> str:
 
 
 class Almacen:
-    def __init__(self, ruta: Path | None = None):
-        self.ruta = ruta or ruta_db()
+    def __init__(self, nombre: str):
+        self.ruta = ruta_db(nombre)
         with closing(self._conectar()) as c, c:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS borradores (id INTEGER PRIMARY KEY, datos TEXT NOT NULL,"

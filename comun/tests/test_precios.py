@@ -1,0 +1,91 @@
+from datetime import date
+
+import pytest
+
+from ventas_comun import precios
+from ventas_comun.precios import Anuncio, analizar, beneficio, confianza
+
+
+def estudio(anuncios, **kw):
+    return analizar(anuncios, {"sin_abrir"}, {"averiado"}, **kw)
+
+
+def test_precios_filtra_y_separa():
+    r = estudio([
+        Anuncio(precio=200, estado="averiado", valoraciones=4),
+        Anuncio(precio=300, estado="como_nuevo", valoraciones=0),
+        Anuncio(precio=350, estado="como_nuevo"),
+        Anuncio(precio=450, estado="buen_estado", valoraciones=9, titulo="barata"),
+        Anuncio(precio=550, estado="como_nuevo", valoraciones=8),
+        Anuncio(precio=650, estado="buen_estado", valoraciones=30, con_extras=True),
+        Anuncio(precio=700, estado="sin_abrir", valoraciones=58),
+    ])
+    assert r["usados"]["media"] == 500 and r["usados"]["minimo_titulo"] == "barata"
+    assert r["usados_con_extras"]["anuncios"] == 1 and r["nuevos"]["media"] == 700
+    assert r["todos"]["minimo"] == 450
+    assert r["descartados"] == {
+        "averiado": 1, "pocas_valoraciones": 1, "valoraciones_desconocidas": 1}
+
+
+def test_descarta_duplicados_reservados_y_sin_envio():
+    u = "https://es.wallapop.com/item/x-1"
+    r = estudio([
+        Anuncio(precio=10, valoraciones=5, admite_envio=True, url=u),
+        Anuncio(precio=10, valoraciones=5, admite_envio=True, url=u + "?ref=a"),
+        Anuncio(precio=20, valoraciones=5, admite_envio=True, reservado=True),
+        Anuncio(precio=30, valoraciones=5, admite_envio=False),
+        Anuncio(precio=30, valoraciones=5),
+    ], solo_con_envio=True)
+    assert r["todos"]["anuncios"] == 1
+    assert r["descartados"] == {"duplicado": 1, "reservado": 1, "sin_envio": 2}
+
+
+def test_alertas():
+    normales = [Anuncio(precio=600, valoraciones=20, nota_vendedor=4.9) for _ in range(5)]
+    raro = Anuncio(precio=250, valoraciones=1, nota_vendedor=3, titulo="raro",
+                   vendedor_desde=date.today().year)
+    alertas = estudio([*normales, raro])["alertas"]
+    assert [a["titulo"] for a in alertas] == ["raro"] and len(alertas[0]["motivos"]) == 3
+
+
+@pytest.mark.parametrize("datos,esperada", [
+    ({}, "desconocida"),
+    ({"valoraciones": 30, "nota_vendedor": 4.9, "ventas_vendedor": 40, "vendedor_desde": 2018}, "alta"),
+    ({"valoraciones": 30, "nota_vendedor": 4.9, "ventas_vendedor": 1}, "media"),
+    ({"valoraciones": 4, "nota_vendedor": 5}, "media"),
+    ({"valoraciones": 30, "nota_vendedor": 3.5}, "baja"),
+    ({"valoraciones": 0}, "baja"),
+    ({"valoraciones": 1, "nota_vendedor": 5, "vendedor_desde": date.today().year}, "baja"),
+])
+def test_confianza(datos, esperada):
+    assert confianza(Anuncio(precio=10, **datos)) == esperada
+
+
+@pytest.mark.parametrize("hoy,nueva", [(date(2027, 1, 5), True), (date(2027, 9, 1), False)])
+def test_cuenta_nueva_al_cambiar_de_ano(monkeypatch, hoy, nueva):
+    class Reloj(date):
+        @classmethod
+        def today(cls):
+            return hoy
+    monkeypatch.setattr(precios, "date", Reloj)
+    assert precios._cuenta_nueva(Anuncio(precio=10, vendedor_desde=2026)) is nueva
+
+
+def test_minimo_de_vendedores_fiables():
+    r = estudio([
+        Anuncio(precio=100, valoraciones=1),
+        Anuncio(precio=150, valoraciones=50, nota_vendedor=5, ventas_vendedor=60),
+    ])
+    assert r["todos"]["minimo"] == 100 and r["vendedores_fiables"]["minimo"] == 150
+    assert r["confianza_vendedores"] == {"media": 1, "alta": 1}
+
+
+def test_beneficio():
+    r = beneficio(20, coste=4, envio=3, otros=1, comision_pct=10)
+    assert r["beneficio"] == 10 and r["margen_pct"] == 50 and r["precio_para_no_perder"] == 8.89
+    assert beneficio(10, 0)["rentabilidad_pct"] is None
+    assert beneficio(5, 8)["beneficio"] == -3
+
+
+def test_precios_sin_validos():
+    assert estudio([Anuncio(precio=5, valoraciones=0)])["todos"] is None

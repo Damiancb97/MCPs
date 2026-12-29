@@ -1,4 +1,6 @@
-"""Estudio de precios y cálculo de beneficio, comunes a todos los mercados."""
+"""Estudio de precios y cálculo de beneficio, comunes a todos los mercados.
+
+Cada MCP define sus estados y dice cuáles son nuevos y cuáles averiados."""
 
 from collections import Counter
 from datetime import date
@@ -7,16 +9,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Mercado = Literal["wallapop", "vinted"]
-Estado = Literal[
-    "sin_abrir", "nuevo", "nuevo_con_etiquetas", "nuevo_sin_etiquetas", "en_su_caja",
-    "como_nuevo", "buen_estado", "aceptable", "averiado",
-]
-AYUDA_ESTADO = (
-    "En Vinted: 'Muy bueno' es como_nuevo, 'Bueno' es buen_estado, 'Satisfactorio' es aceptable"
-    " y lo que no funciona del todo es averiado"
-)
-NUEVOS = {"sin_abrir", "nuevo", "nuevo_con_etiquetas", "nuevo_sin_etiquetas"}
 CARO = 200  # euros a partir de los que una cuenta nueva merece cuidado
 
 
@@ -24,9 +16,8 @@ class Anuncio(BaseModel):
     """Un anuncio visto en el mercado."""
 
     precio: float = Field(gt=0, description="Precio del artículo en euros, sin envío ni comisión")
-    mercado: Mercado = "wallapop"
     titulo: str = ""
-    estado: Estado | None = Field(None, description=f"Estado que declara el vendedor, si se sabe. {AYUDA_ESTADO}")
+    estado: str | None = None
     valoraciones: int | None = Field(
         None, ge=0, description="Número de reseñas del vendedor. Vacío si no se sabe"
     )
@@ -35,7 +26,7 @@ class Anuncio(BaseModel):
     reservado: bool = False
     admite_envio: bool | None = Field(None, description="Vacío si no se sabe")
     nota_vendedor: float | None = Field(None, ge=0, le=5, description="Nota media, de 0 a 5")
-    vendedor_desde: int | None = Field(None, ge=2013, description="Año de alta del vendedor")
+    vendedor_desde: int | None = Field(None, ge=2008, description="Año de alta del vendedor")
     ventas_vendedor: int | None = Field(None, ge=0, description="Ventas que muestra su perfil")
 
 
@@ -107,7 +98,11 @@ def _alertas(anuncios: list[Anuncio]) -> list[dict]:
 
 
 def analizar(
-    anuncios: list[Anuncio], min_valoraciones: int = 1, solo_con_envio: bool = False
+    anuncios: list[Anuncio],
+    nuevos: set[str],
+    averiados: set[str],
+    min_valoraciones: int = 1,
+    solo_con_envio: bool = False,
 ) -> dict:
     validos: list[Anuncio] = []
     descartes = dict.fromkeys(
@@ -126,7 +121,7 @@ def analizar(
             descartes["reservado"] += 1
         elif solo_con_envio and not a.admite_envio:
             descartes["sin_envio"] += 1
-        elif a.estado == "averiado":
+        elif a.estado in averiados:
             descartes["averiado"] += 1
         elif min_valoraciones > 0 and a.valoraciones is None:
             descartes["valoraciones_desconocidas"] += 1
@@ -135,31 +130,20 @@ def analizar(
         else:
             validos.append(a)
 
-    usados = [a for a in validos if a.estado and a.estado not in NUEVOS]
-    nuevos = [a for a in validos if a.estado in NUEVOS]
+    usados = [a for a in validos if a.estado and a.estado not in nuevos]
+    sin_usar = [a for a in validos if a.estado in nuevos]
     avisos = ["Son precios pedidos por los vendedores, no precios de venta final."]
     if len(validos) < 5:
         avisos.append(f"Muestra pequeña ({len(validos)} anuncios): tómalo como orientación.")
     sin_estado = sum(a.estado is None for a in validos)
     if sin_estado:
         avisos.append(f"{sin_estado} anuncios sin estado: solo cuentan en 'todos'.")
-    mercados = sorted({a.mercado for a in validos})
-    if len(mercados) > 1:
-        avisos.append("Compara 'por_mercado' con cuidado si los estados o los lotes son distintos.")
     return {
-        "mercados": mercados,
         "todos": _grupo(validos),
-        "por_mercado": {
-            m: {
-                "usados": _grupo([a for a in usados if a.mercado == m and not a.con_extras]),
-                "nuevos": _grupo([a for a in nuevos if a.mercado == m and not a.con_extras]),
-            }
-            for m in mercados
-        } if len(mercados) > 1 else None,
         "usados": _grupo([a for a in usados if not a.con_extras]),
         "usados_con_extras": _grupo([a for a in usados if a.con_extras]),
-        "nuevos": _grupo([a for a in nuevos if not a.con_extras]),
-        "nuevos_con_extras": _grupo([a for a in nuevos if a.con_extras]),
+        "nuevos": _grupo([a for a in sin_usar if not a.con_extras]),
+        "nuevos_con_extras": _grupo([a for a in sin_usar if a.con_extras]),
         "vendedores_fiables": _grupo([a for a in validos if confianza(a) == "alta"]),
         "confianza_vendedores": dict(Counter(confianza(a) for a in validos)),
         "alertas": _alertas(validos),
