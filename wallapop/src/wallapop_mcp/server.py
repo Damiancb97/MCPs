@@ -116,7 +116,7 @@ def analizar_precios(
     solo_con_envio: bool = False,
     valoraciones_solo_para_minimo: bool = False,
 ) -> dict:
-    """Calcula media, mediana, mínimo y máximo de los anuncios, separando usados, nuevos y lotes.
+    """Calcula media, mediana y mínimo de los anuncios, separando usados, nuevos y lotes.
 
     Los anuncios salen de lo que comparta la persona: texto copiado de la página, capturas o datos
     escritos. Deja vacío lo que no se vea; no lo supongas. Descarta duplicados, reservados,

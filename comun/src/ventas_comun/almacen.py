@@ -97,7 +97,12 @@ class Almacen:
                 "SELECT * FROM estudios WHERE instr(lower(producto), lower(?)) > 0"
                 " ORDER BY id DESC LIMIT ?", (texto, limite),
             ).fetchall()
-        return [
-            {"producto": f["producto"], "fecha": f["fecha"], **json.loads(f["resumen"])}
-            for f in filas
-        ]
+        historial = []
+        for fila in filas:
+            resumen = json.loads(fila["resumen"])
+            # Los estudios antiguos podían incluir el precio máximo de cada grupo.
+            for grupo in resumen.values():
+                if isinstance(grupo, dict) and "media" in grupo:
+                    grupo.pop("maximo", None)
+            historial.append({"producto": fila["producto"], "fecha": fila["fecha"], **resumen})
+        return historial

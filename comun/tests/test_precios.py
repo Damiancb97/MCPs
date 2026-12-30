@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 
 from ventas_comun import precios
+from ventas_comun.almacen import Almacen
 from ventas_comun.precios import Anuncio, analizar, beneficio, confianza
 
 
@@ -99,7 +100,8 @@ def test_filtrar_solo_el_minimo_por_grupo():
         Anuncio(precio=100, estado="como_nuevo"),
         Anuncio(precio=10, valoraciones=20, reservado=True),
     ], min_valoraciones=2, valoraciones_solo_para_minimo=True)
-    assert r["todos"]["media"] == 70 and r["todos"]["maximo"] == 100
+    assert r["todos"]["media"] == 70
+    assert "maximo" not in r["todos"]
     assert r["descartados"] == {"reservado": 1}
     nuevos = r["nuevos"]
     assert nuevos["anuncios"] == 3 and nuevos["anuncios_para_minimo"] == 1
@@ -113,3 +115,13 @@ def test_filtrar_solo_el_minimo_por_grupo():
 def test_umbral_cero_admite_valoraciones_desconocidas():
     r = estudio([Anuncio(precio=15)], min_valoraciones=0)
     assert r["todos"]["minimo"] == 15
+
+
+def test_historial_omite_maximo_de_estudios_anteriores(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRUEBA_DATOS", str(tmp_path))
+    almacen = Almacen("prueba")
+    grupo = {"media": 70, "minimo": 60, "maximo": 80}
+    almacen.guardar_estudio("G733", {"todos": grupo, "nuevos": grupo, "usados": None})
+    guardado = almacen.estudios("G733")[0]
+    assert guardado["todos"] == guardado["nuevos"] == {"media": 70, "minimo": 60}
+    assert guardado["usados"] is None

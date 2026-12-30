@@ -41,7 +41,6 @@ def _grupo(anuncios: list[Anuncio], min_valoraciones: int) -> dict | None:
         "anuncios": len(precios),
         "media": round(mean(precios), 2),
         "mediana": round(median(precios), 2),
-        "maximo": precios[-1],
         "anuncios_para_minimo": len(candidatos),
         "minimo": barato.precio if barato else None,
         "minimo_titulo": barato.titulo if barato else None,

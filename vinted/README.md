@@ -4,7 +4,7 @@ Ayuda a vender en Vinted desde Claude.
 
 | Herramienta | Qué hace |
 |---|---|
-| `analizar_precios` | Media, mediana, máximo y mínimo de los anuncios, con los estados de Vinted |
+| `analizar_precios` | Media, mediana y mínimo de los anuncios, con los estados de Vinted |
 | `historial_precios` | Estudios anteriores de un producto |
 | `calcular_beneficio` | Beneficio, margen y precio mínimo para no perder |
 | `guardar_borrador`, `listar_borradores` | Anuncios preparados para subirlos a mano |

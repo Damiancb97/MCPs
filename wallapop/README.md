@@ -4,7 +4,7 @@ Ayuda a vender en Wallapop desde Claude. Para Vinted está [vinted](../vinted/).
 
 | Herramienta | Qué hace | ¿Necesita Pro? |
 |---|---|---|
-| `analizar_precios` | Media, mediana, máximo y mínimo de los anuncios, con filtro de reseñas y alertas | No |
+| `analizar_precios` | Media, mediana y mínimo de los anuncios, con filtro de reseñas y alertas | No |
 | `historial_precios` | Estudios anteriores de un producto | No |
 | `calcular_beneficio` | Beneficio, margen y precio mínimo para no perder | No |
 | `guardar_borrador`, `listar_borradores` | Anuncios preparados sin publicar | No |
@@ -25,7 +25,7 @@ oficial no ofrece esa búsqueda. Haz tú la búsqueda y pásale a Claude el text
 Por defecto, `min_valoraciones=1` se aplica a todo el estudio. Con
 `valoraciones_solo_para_minimo=True`, la media incluye también los perfiles sin reseñas o con
 reseñas desconocidas. Cada grupo indica cuántos anuncios optan al mínimo en `anuncios_para_minimo`.
-Si ninguno cumple el umbral, `minimo` vale `null`. El máximo es el precio anunciado más alto.
+Si ninguno cumple el umbral, `minimo` vale `null`.
 
 - **Alta:** nota de 4,5 o más, 10 reseñas o más, sin cuenta nueva y con 5 ventas o más si se conocen.
 - **Baja:** nota menor de 4, ninguna reseña, o cuenta nueva con menos de 3.

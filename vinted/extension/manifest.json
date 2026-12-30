@@ -32,7 +32,7 @@
   "tools": [
     {
       "name": "analizar_precios",
-      "description": "Media, mediana, máximo y mínimo con filtro de reseñas"
+      "description": "Media, mediana y mínimo con filtro de reseñas"
     },
     {
       "name": "historial_precios",
