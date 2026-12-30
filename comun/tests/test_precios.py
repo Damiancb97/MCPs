@@ -89,3 +89,27 @@ def test_beneficio():
 
 def test_precios_sin_validos():
     assert estudio([Anuncio(precio=5, valoraciones=0)])["todos"] is None
+
+
+def test_filtrar_solo_el_minimo_por_grupo():
+    r = estudio([
+        Anuncio(precio=40, estado="sin_abrir", valoraciones=0),
+        Anuncio(precio=60, estado="sin_abrir", valoraciones=1),
+        Anuncio(precio=80, estado="sin_abrir", valoraciones=2, titulo="Lila", url="https://x.es/a"),
+        Anuncio(precio=100, estado="como_nuevo"),
+        Anuncio(precio=10, valoraciones=20, reservado=True),
+    ], min_valoraciones=2, valoraciones_solo_para_minimo=True)
+    assert r["todos"]["media"] == 70 and r["todos"]["maximo"] == 100
+    assert r["descartados"] == {"reservado": 1}
+    nuevos = r["nuevos"]
+    assert nuevos["anuncios"] == 3 and nuevos["anuncios_para_minimo"] == 1
+    assert nuevos["media"] == 60 and nuevos["minimo"] == 80
+    assert nuevos["minimo_titulo"] == "Lila" and nuevos["minimo_url"] == "https://x.es/a"
+    assert nuevos["minimo_valoraciones"] == 2
+    assert r["usados"]["media"] == 100 and r["usados"]["anuncios_para_minimo"] == 0
+    assert r["usados"]["minimo"] is None and r["usados"]["minimo_url"] is None
+
+
+def test_umbral_cero_admite_valoraciones_desconocidas():
+    r = estudio([Anuncio(precio=15)], min_valoraciones=0)
+    assert r["todos"]["minimo"] == 15

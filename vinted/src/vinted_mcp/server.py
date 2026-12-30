@@ -71,15 +71,21 @@ def analizar_precios(
     producto: Annotated[str, Field(min_length=2, description="Qué se quiere vender")],
     anuncios: Annotated[list[Anuncio], Field(min_length=1)],
     min_valoraciones: Annotated[int, Field(ge=0)] = 1,
+    valoraciones_solo_para_minimo: bool = False,
 ) -> dict:
-    """Calcula media, mediana y mínimo de una lista de anuncios, separando usados, nuevos y lotes.
+    """Calcula media, mediana, mínimo y máximo de los anuncios, separando usados, nuevos y lotes.
 
     Los anuncios salen de lo que comparta la persona: texto copiado de la página, capturas o datos
     escritos. Usa el precio del artículo, no el que incluye la protección al comprador. Deja vacío lo
-    que no se vea; no lo supongas. Descarta duplicados, reservados, los que no funcionan y
-    vendedores sin reseñas, y avisa de los sospechosos. Guarda el estudio.
+    que no se vea; no lo supongas. Descarta duplicados, reservados, los que no funcionan y,
+    por defecto, vendedores sin reseñas. Si piden la media general y el mínimo de perfiles con
+    reseñas, usa valoraciones_solo_para_minimo=True. El mínimo será nulo si nadie alcanza
+    min_valoraciones. Avisa de los sospechosos y guarda el estudio.
     """
-    resumen = precios.analizar(anuncios, NUEVOS, AVERIADOS, min_valoraciones)
+    resumen = precios.analizar(
+        anuncios, NUEVOS, AVERIADOS, min_valoraciones,
+        valoraciones_solo_para_minimo=valoraciones_solo_para_minimo,
+    )
     if resumen["todos"]:
         _almacen().guardar_estudio(producto, resumen)
     return resumen
@@ -106,6 +112,11 @@ def calcular_beneficio(
     return precios.beneficio(precio_venta, coste, otros=otros)
 
 
+def _con_pendientes(guardado: dict) -> dict:
+    campos = ("estado", "categoria", "tamano_paquete")
+    return {**guardado, "falta_por_decidir": [k for k in campos if not guardado.get(k)]}
+
+
 @mcp.tool(annotations=LOCAL)
 @_errores
 def guardar_borrador(borrador: Borrador, borrador_id: int | None = None) -> dict:
@@ -113,8 +124,14 @@ def guardar_borrador(borrador: Borrador, borrador_id: int | None = None) -> dict
     datos = borrador.model_dump()
     a = _almacen()
     r = a.editar(borrador_id, datos) if borrador_id is not None else a.crear(datos)
-    vacios = [k for k in ("estado", "categoria", "tamano_paquete") if not datos[k]]
-    return {**r, "falta_por_decidir": vacios}
+    return _con_pendientes(r)
+
+
+@mcp.tool(annotations=LEE)
+@_errores
+def revisar_borrador(borrador_id: int) -> dict:
+    """Recupera un anuncio con los datos pendientes para subirlo a mano a Vinted."""
+    return _con_pendientes(_almacen().ver(borrador_id))
 
 
 @mcp.tool(annotations=LEE)

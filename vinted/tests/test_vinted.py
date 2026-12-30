@@ -27,10 +27,19 @@ def test_estado_de_wallapop_no_vale():
         Anuncio(precio=1, estado="sin_abrir")
 
 
+def test_media_general_con_minimo_filtrado():
+    r = server.analizar_precios("G733", [
+        Anuncio(precio=60, valoraciones=0), Anuncio(precio=80, valoraciones=2),
+    ], valoraciones_solo_para_minimo=True)
+    assert r["todos"]["media"] == 70 and r["todos"]["minimo"] == 80
+    assert server.historial_precios("G733")[0]["valoraciones_solo_para_minimo"] is True
+
+
 def test_borradores():
     b = Borrador(titulo="Sudadera Nike " + "x" * 60, descripcion="Con una mancha", precio=15, talla="M")
     r = server.guardar_borrador(b)
     assert r["falta_por_decidir"] == ["estado", "categoria", "tamano_paquete"]
+    assert server.revisar_borrador(r["id"]) == r
     server.guardar_borrador(b.model_copy(update={"precio": 12}), r["id"])
     assert [x["precio"] for x in server.listar_borradores()] == [12]
     with pytest.raises(server.ToolError):

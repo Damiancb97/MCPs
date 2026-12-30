@@ -4,12 +4,15 @@ Ayuda a vender en Vinted desde Claude.
 
 | Herramienta | Qué hace |
 |---|---|
-| `analizar_precios` | Media, mediana y mínimo de los anuncios que le pases, con los estados de Vinted |
+| `analizar_precios` | Media, mediana, máximo y mínimo de los anuncios, con los estados de Vinted |
 | `historial_precios` | Estudios anteriores de un producto |
 | `calcular_beneficio` | Beneficio, margen y precio mínimo para no perder |
 | `guardar_borrador`, `listar_borradores` | Anuncios preparados para subirlos a mano |
+| `revisar_borrador` | Recupera por ID el anuncio y señala si faltan estado, categoría o tamaño de paquete |
 
-La confianza del vendedor se calcula igual que en [wallapop](../wallapop/README.md).
+Por defecto se exige una reseña para todo el estudio. Con `valoraciones_solo_para_minimo=True`,
+el umbral `min_valoraciones` solo se aplica al mínimo. Si nadie lo alcanza, se conserva la media
+y el mínimo queda en `null`. [Wallapop](../wallapop/README.md) usa el mismo criterio de confianza.
 
 ## Lo que no hace, a propósito
 

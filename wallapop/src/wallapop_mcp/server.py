@@ -114,14 +114,20 @@ def analizar_precios(
     anuncios: Annotated[list[Anuncio], Field(min_length=1)],
     min_valoraciones: Annotated[int, Field(ge=0)] = 1,
     solo_con_envio: bool = False,
+    valoraciones_solo_para_minimo: bool = False,
 ) -> dict:
-    """Calcula media, mediana y mínimo de una lista de anuncios, separando usados, nuevos y lotes.
+    """Calcula media, mediana, mínimo y máximo de los anuncios, separando usados, nuevos y lotes.
 
     Los anuncios salen de lo que comparta la persona: texto copiado de la página, capturas o datos
     escritos. Deja vacío lo que no se vea; no lo supongas. Descarta duplicados, reservados,
-    averiados y vendedores sin reseñas, y avisa de los sospechosos. Guarda el estudio.
+    averiados y, por defecto, vendedores sin reseñas. Si piden la media general y el mínimo de
+    perfiles con reseñas, usa valoraciones_solo_para_minimo=True. El mínimo será nulo si nadie
+    alcanza min_valoraciones. Avisa de los sospechosos y guarda el estudio.
     """
-    resumen = precios.analizar(anuncios, NUEVOS, AVERIADOS, min_valoraciones, solo_con_envio)
+    resumen = precios.analizar(
+        anuncios, NUEVOS, AVERIADOS, min_valoraciones, solo_con_envio,
+        valoraciones_solo_para_minimo=valoraciones_solo_para_minimo,
+    )
     if resumen["todos"]:
         _almacen().guardar_estudio(producto, resumen)
     return resumen
@@ -166,6 +172,21 @@ def listar_borradores() -> list[dict]:
     return _almacen().listar()
 
 
+@mcp.tool(annotations=LEE)
+@_errores
+def revisar_borrador(borrador_id: int) -> dict:
+    """Recupera el anuncio y los datos pendientes para la API, sin publicar.
+
+    Comprueba localmente si se configuró la cuenta Pro. Usa estado_conexion para verificarla.
+    """
+    guardado = _almacen().ver(borrador_id)
+    return {
+        **guardado,
+        "falta_para_publicar_por_api": _faltan(Borrador.model_validate(guardado)),
+        "cuenta_pro_configurada": Tokens().configurado(),
+    }
+
+
 # --- API oficial (requiere Wallapop Pro) -----------------------------------
 
 @mcp.tool(annotations=LEE)
@@ -177,7 +198,7 @@ def estado_conexion() -> dict:
             "conectado": False,
             "funciona_sin_conectar": [
                 "analizar_precios", "historial_precios", "calcular_beneficio", "guardar_borrador",
-                "listar_borradores",
+                "listar_borradores", "revisar_borrador",
             ],
             "para_conectar": "Suscripción Pro y ejecutar 'wallapop-mcp login' en el servidor.",
         }

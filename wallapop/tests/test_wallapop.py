@@ -108,3 +108,23 @@ def test_sin_conectar():
     assert server.estado_conexion()["conectado"] is False
     with pytest.raises(ErrorWallapop, match="login"):
         Tokens().acceso()
+
+
+def test_revisar_borrador_local():
+    b = server.Borrador(titulo="G733", descripcion="Lila sin abrir", precio=80)
+    guardado = server.guardar_borrador(b)
+    assert server.revisar_borrador(guardado["id"]) == {
+        **guardado, "cuenta_pro_configurada": False,
+    }
+    assert server.listar_borradores()[0]["estado_publicacion"] == "borrador"
+    with pytest.raises(server.ToolError):
+        server.revisar_borrador(99)
+
+
+def test_minimo_filtrado_respeta_envio():
+    r = server.analizar_precios("G733", [
+        server.Anuncio(precio=50, valoraciones=7, admite_envio=False),
+        server.Anuncio(precio=60, admite_envio=True),
+        server.Anuncio(precio=80, valoraciones=1, admite_envio=True),
+    ], solo_con_envio=True, valoraciones_solo_para_minimo=True)
+    assert r["todos"]["media"] == 70 and r["todos"]["minimo"] == 80

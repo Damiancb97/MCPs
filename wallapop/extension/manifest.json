@@ -24,10 +24,12 @@
     }
   },
   "tools": [
-    { "name": "analizar_precios", "description": "Media, mediana y mínimo de los anuncios que le pases" },
+    { "name": "analizar_precios", "description": "Media, mediana, máximo y mínimo con filtro de reseñas" },
     { "name": "historial_precios", "description": "Estudios de precio anteriores" },
+    { "name": "calcular_beneficio", "description": "Beneficio y precio mínimo para no perder" },
     { "name": "guardar_borrador", "description": "Guarda un anuncio sin publicarlo" },
     { "name": "listar_borradores", "description": "Lista los borradores" },
+    { "name": "revisar_borrador", "description": "Muestra un borrador, los datos pendientes y si hay cuenta Pro configurada" },
     { "name": "estado_conexion", "description": "Dice si hay una cuenta Pro conectada" },
     { "name": "buscar_categoria", "description": "Busca categorías (Pro)" },
     { "name": "atributos_categoria", "description": "Atributos de una categoría (Pro)" },

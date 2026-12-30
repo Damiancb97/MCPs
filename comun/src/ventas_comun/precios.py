@@ -30,19 +30,23 @@ class Anuncio(BaseModel):
     ventas_vendedor: int | None = Field(None, ge=0, description="Ventas que muestra su perfil")
 
 
-def _grupo(anuncios: list[Anuncio]) -> dict | None:
+def _grupo(anuncios: list[Anuncio], min_valoraciones: int) -> dict | None:
     if not anuncios:
         return None
     precios = sorted(a.precio for a in anuncios)
     p25 = quantiles(precios, n=4, method="inclusive")[0] if len(precios) > 1 else precios[0]
-    barato = min(anuncios, key=lambda a: a.precio)
+    candidatos = [a for a in anuncios if (a.valoraciones or 0) >= min_valoraciones]
+    barato = min(candidatos, key=lambda a: a.precio, default=None)
     return {
         "anuncios": len(precios),
         "media": round(mean(precios), 2),
         "mediana": round(median(precios), 2),
-        "minimo": precios[0],
-        "minimo_titulo": barato.titulo,
-        "minimo_url": barato.url,
+        "maximo": precios[-1],
+        "anuncios_para_minimo": len(candidatos),
+        "minimo": barato.precio if barato else None,
+        "minimo_titulo": barato.titulo if barato else None,
+        "minimo_url": barato.url if barato else None,
+        "minimo_valoraciones": barato.valoraciones if barato else None,
         "venta_rapida": round(p25, 2),
     }
 
@@ -103,6 +107,7 @@ def analizar(
     averiados: set[str],
     min_valoraciones: int = 1,
     solo_con_envio: bool = False,
+    valoraciones_solo_para_minimo: bool = False,
 ) -> dict:
     validos: list[Anuncio] = []
     descartes = dict.fromkeys(
@@ -123,10 +128,9 @@ def analizar(
             descartes["sin_envio"] += 1
         elif a.estado in averiados:
             descartes["averiado"] += 1
-        elif min_valoraciones > 0 and a.valoraciones is None:
-            descartes["valoraciones_desconocidas"] += 1
-        elif min_valoraciones > 0 and a.valoraciones < min_valoraciones:
-            descartes["pocas_valoraciones"] += 1
+        elif not valoraciones_solo_para_minimo and (a.valoraciones or 0) < min_valoraciones:
+            motivo = "valoraciones_desconocidas" if a.valoraciones is None else "pocas_valoraciones"
+            descartes[motivo] += 1
         else:
             validos.append(a)
 
@@ -138,13 +142,18 @@ def analizar(
     sin_estado = sum(a.estado is None for a in validos)
     if sin_estado:
         avisos.append(f"{sin_estado} anuncios sin estado: solo cuentan en 'todos'.")
+    if valoraciones_solo_para_minimo and min_valoraciones:
+        resenas = "una reseña" if min_valoraciones == 1 else f"{min_valoraciones} reseñas"
+        avisos.append(f"Solo para el mínimo se exigen perfiles con al menos {resenas}.")
     return {
-        "todos": _grupo(validos),
-        "usados": _grupo([a for a in usados if not a.con_extras]),
-        "usados_con_extras": _grupo([a for a in usados if a.con_extras]),
-        "nuevos": _grupo([a for a in sin_usar if not a.con_extras]),
-        "nuevos_con_extras": _grupo([a for a in sin_usar if a.con_extras]),
-        "vendedores_fiables": _grupo([a for a in validos if confianza(a) == "alta"]),
+        "min_valoraciones": min_valoraciones,
+        "valoraciones_solo_para_minimo": valoraciones_solo_para_minimo,
+        "todos": _grupo(validos, min_valoraciones),
+        "usados": _grupo([a for a in usados if not a.con_extras], min_valoraciones),
+        "usados_con_extras": _grupo([a for a in usados if a.con_extras], min_valoraciones),
+        "nuevos": _grupo([a for a in sin_usar if not a.con_extras], min_valoraciones),
+        "nuevos_con_extras": _grupo([a for a in sin_usar if a.con_extras], min_valoraciones),
+        "vendedores_fiables": _grupo([a for a in validos if confianza(a) == "alta"], min_valoraciones),
         "confianza_vendedores": dict(Counter(confianza(a) for a in validos)),
         "alertas": _alertas(validos),
         "descartados": {k: v for k, v in descartes.items() if v},

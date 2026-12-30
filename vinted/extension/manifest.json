@@ -32,7 +32,7 @@
   "tools": [
     {
       "name": "analizar_precios",
-      "description": "Media, mediana y mínimo de los anuncios que le pases"
+      "description": "Media, mediana, máximo y mínimo con filtro de reseñas"
     },
     {
       "name": "historial_precios",
@@ -49,6 +49,10 @@
     {
       "name": "listar_borradores",
       "description": "Lista los borradores"
+    },
+    {
+      "name": "revisar_borrador",
+      "description": "Muestra un borrador y los datos pendientes para subirlo a mano"
     }
   ],
   "compatibility": {
