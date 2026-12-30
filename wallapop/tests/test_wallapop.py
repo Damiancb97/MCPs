@@ -62,19 +62,23 @@ def test_sin_confirmar_no_publica(monkeypatch):
     assert llamadas == []
 
 
-def test_publica_una_sola_vez(monkeypatch):
+def test_publica_una_sola_vez_y_envia_hashtags(monkeypatch):
     _, llamadas = falso(monkeypatch, lambda r: httpx.Response(201, json={"id": "abc"}))
-    b = server.guardar_borrador(server.Borrador(**COMPLETO))
+    datos = {**COMPLETO, "hashtags": [" #impresion3d ", "decoracion", "impresion3d", " "]}
+    b = server.guardar_borrador(server.Borrador(**datos))
+    assert b["hashtags"] == ["impresion3d", "decoracion"]
     assert server.publicar_borrador(b["id"], True) == {
         "publicado": True, "item_id": "abc", "fotos_con_error": []}
     with pytest.raises(server.ToolError):
         server.publicar_borrador(b["id"], True)
     posts = [r for r in llamadas if r.url.host == "connect.wallapop.com"]
     assert [r.url.path for r in posts] == ["/items", "/items/abc/images"]
-    assert json.loads(posts[0].content)["item"]["price"] == {"cash_amount": 20, "currency": "EUR"}
+    enviado = json.loads(posts[0].content)["item"]
+    assert enviado["price"] == {"cash_amount": 20, "currency": "EUR"}
+    assert enviado["hashtags"] == ["impresion3d", "decoracion"]
 
 
-def test_corte_deja_estado_incierto(monkeypatch):
+def test_corte_deja_estado_incierto_y_se_resuelve(monkeypatch):
     def corta(r):
         raise httpx.ReadTimeout("x")
     falso(monkeypatch, corta)
@@ -82,6 +86,26 @@ def test_corte_deja_estado_incierto(monkeypatch):
     with pytest.raises(server.ToolError, match="mis_anuncios"):
         server.publicar_borrador(b["id"], True)
     assert server._almacen().ver(b["id"])["estado_publicacion"] == "incierto"
+    assert [x["id"] for x in server.listar_borradores("incierto")] == [b["id"]]
+
+    # Si publicado=True falta el item_id, rechaza.
+    with pytest.raises(server.ToolError, match="item_id"):
+        server.resolver_borrador_incierto(b["id"], publicado=True)
+
+    # Si no se publicó, vuelve a borrador y se puede volver a editar.
+    devuelto = server.resolver_borrador_incierto(b["id"], publicado=False)
+    assert devuelto["estado_publicacion"] == "borrador" and devuelto["item_id"] is None
+    server.guardar_borrador(server.Borrador(**{**COMPLETO, "precio": 18}), b["id"])
+
+    # No permite resolver un borrador que no está en incierto.
+    with pytest.raises(server.ToolError, match="incierto"):
+        server.resolver_borrador_incierto(b["id"], publicado=False)
+
+    # Nuevo corte -> se resuelve como publicado con item_id.
+    with pytest.raises(server.ToolError, match="mis_anuncios"):
+        server.publicar_borrador(b["id"], True)
+    resuelto = server.resolver_borrador_incierto(b["id"], publicado=True, item_id="wp-99")
+    assert resuelto["estado_publicacion"] == "publicado" and resuelto["item_id"] == "wp-99"
 
 
 def test_rechazo_vuelve_a_borrador(monkeypatch):
@@ -90,6 +114,32 @@ def test_rechazo_vuelve_a_borrador(monkeypatch):
     with pytest.raises(server.ToolError, match="INVALID_IMAGE"):
         server.publicar_borrador(b["id"], True)
     assert server._almacen().ver(b["id"])["estado_publicacion"] == "borrador"
+
+
+def test_anadir_fotos_reintenta_y_respeta_orden(monkeypatch):
+    def responder(r):
+        if r.method == "GET":
+            return httpx.Response(200, json={"id": "abc", "images": [{"id": "1"}, {"id": "2"}]})
+        cuerpo = json.loads(r.content)
+        if cuerpo["url"].endswith("mala.jpg"):
+            return httpx.Response(400, json={"code": "BAD_IMAGE", "message": "grande"})
+        return httpx.Response(201, json={})
+
+    _, llamadas = falso(monkeypatch, responder)
+    res = server.anadir_fotos("abc", ["https://x.es/3.jpg", "https://x.es/mala.jpg"])
+    assert res["anadidas"] == [{"foto": "https://x.es/3.jpg", "orden": 2}]
+    assert len(res["fotos_con_error"]) == 1 and res["fotos_con_error"][0]["orden"] == 3
+
+    posts = [json.loads(r.content) for r in llamadas if r.method == "POST" and "/images" in r.url.path]
+    assert posts == [
+        {"url": "https://x.es/3.jpg", "order": 2},
+        {"url": "https://x.es/mala.jpg", "order": 3},
+    ]
+
+    with pytest.raises(server.ToolError, match="http"):
+        server.anadir_fotos("abc", ["ruta/local.jpg"])
+    with pytest.raises(server.ToolError, match="10 fotos"):
+        server.anadir_fotos("abc", ["https://x.es/a.jpg"] * 9)
 
 
 def test_cambiar_precio_conserva_el_resto(monkeypatch):
@@ -110,15 +160,23 @@ def test_sin_conectar():
         Tokens().acceso()
 
 
-def test_revisar_borrador_local():
+def test_revisar_y_eliminar_borrador_local():
     b = server.Borrador(titulo="G733", descripcion="Lila sin abrir", precio=80)
     guardado = server.guardar_borrador(b)
     assert server.revisar_borrador(guardado["id"]) == {
         **guardado, "cuenta_pro_configurada": False,
     }
-    assert server.listar_borradores()[0]["estado_publicacion"] == "borrador"
+    assert server.listar_borradores("borrador")[0]["estado_publicacion"] == "borrador"
+    assert server.listar_borradores("publicado") == []
+
+    borrado = server.eliminar_borrador(guardado["id"])
+    assert borrado == {"eliminado": True, "id": guardado["id"], "titulo": "G733"}
+    assert server.listar_borradores() == []
+
     with pytest.raises(server.ToolError):
         server.revisar_borrador(99)
+    with pytest.raises(server.ToolError):
+        server.eliminar_borrador(99)
 
 
 def test_minimo_filtrado_respeta_envio():
@@ -128,3 +186,12 @@ def test_minimo_filtrado_respeta_envio():
         server.Anuncio(precio=80, valoraciones=1, admite_envio=True),
     ], solo_con_envio=True, valoraciones_solo_para_minimo=True)
     assert r["todos"]["media"] == 70 and r["todos"]["minimo"] == 80
+
+
+def test_solo_vendidos_guarda_estudio():
+    r = server.analizar_precios("G733", [
+        server.Anuncio(precio=65, valoraciones=5, vendido=True),
+        server.Anuncio(precio=75, valoraciones=5, vendido=True),
+    ])
+    assert r["todos"] is None and r["vendidos"]["media"] == 70
+    assert server.historial_precios("G733")[0]["vendidos"]["minimo"] == 65

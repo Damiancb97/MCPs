@@ -4,15 +4,18 @@ Ayuda a vender en Vinted desde Claude.
 
 | Herramienta | Qué hace |
 |---|---|
-| `analizar_precios` | Media, mediana y mínimo de los anuncios, con los estados de Vinted |
+| `analizar_precios` | Media, mediana y mínimo de los anuncios, separando activos y vendidos |
 | `historial_precios` | Estudios anteriores de un producto |
-| `calcular_beneficio` | Beneficio, margen y precio mínimo para no perder |
-| `guardar_borrador`, `listar_borradores` | Anuncios preparados para subirlos a mano |
+| `calcular_beneficio` | Beneficio, margen, precio mínimo para no perder y precio orientativo para el comprador |
+| `guardar_borrador`, `listar_borradores` | Anuncios preparados para subirlos a mano (con filtro opcional por estado) |
 | `revisar_borrador` | Recupera por ID el anuncio y señala si faltan estado, categoría o tamaño de paquete |
+| `marcar_borrador`, `eliminar_borrador` | Marca un borrador como `borrador`, `publicado` o `vendido`, o lo elimina localmente |
 
 Por defecto se exige una reseña para todo el estudio. Con `valoraciones_solo_para_minimo=True`,
 el umbral `min_valoraciones` solo se aplica al mínimo. Si nadie lo alcanza, se conserva la media
-y el mínimo queda en `null`. [Wallapop](../wallapop/README.md) usa el mismo criterio de confianza.
+y el mínimo queda en `null`. En grupos de 5 o más anuncios, los precios por debajo del 60 % de la
+mediana se excluyen del mínimo para evitar anuncios gancho. Los anuncios con `vendido=True` se
+muestran aparte en `vendidos`. [Wallapop](../wallapop/README.md) usa los mismos criterios.
 
 ## Lo que no hace, a propósito
 

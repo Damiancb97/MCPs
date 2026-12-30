@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "vinted",
   "display_name": "Vinted",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Analiza precios y prepara anuncios de Vinted con el MCP de tu servidor.",
   "long_description": "Se conecta por SSH a serverubuntu@100.66.70.87 y usa el MCP que está en ~/projects/MCPs/vinted. No guarda contraseñas: usa tu clave SSH.",
   "author": {
@@ -32,7 +32,7 @@
   "tools": [
     {
       "name": "analizar_precios",
-      "description": "Media, mediana y mínimo con filtro de reseñas"
+      "description": "Media, mediana y mínimo con filtro de reseñas, protección ante gancho y grupo de vendidos"
     },
     {
       "name": "historial_precios",
@@ -40,7 +40,7 @@
     },
     {
       "name": "calcular_beneficio",
-      "description": "Beneficio y precio mínimo para no perder"
+      "description": "Beneficio, precio mínimo para no perder y precio orientativo para el comprador"
     },
     {
       "name": "guardar_borrador",
@@ -48,11 +48,19 @@
     },
     {
       "name": "listar_borradores",
-      "description": "Lista los borradores"
+      "description": "Lista los borradores, con filtro opcional por estado"
     },
     {
       "name": "revisar_borrador",
       "description": "Muestra un borrador y los datos pendientes para subirlo a mano"
+    },
+    {
+      "name": "marcar_borrador",
+      "description": "Marca un borrador como borrador, publicado o vendido"
+    },
+    {
+      "name": "eliminar_borrador",
+      "description": "Elimina un borrador de la base de datos local"
     }
   ],
   "compatibility": {

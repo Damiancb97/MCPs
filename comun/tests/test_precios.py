@@ -24,6 +24,7 @@ def test_precios_filtra_y_separa():
     assert r["usados"]["media"] == 500 and r["usados"]["minimo_titulo"] == "barata"
     assert r["usados_con_extras"]["anuncios"] == 1 and r["nuevos"]["media"] == 700
     assert r["todos"]["minimo"] == 450
+    assert r["vendidos"] is None
     assert r["descartados"] == {
         "averiado": 1, "pocas_valoraciones": 1, "valoraciones_desconocidas": 1}
 
@@ -45,8 +46,60 @@ def test_alertas():
     normales = [Anuncio(precio=600, valoraciones=20, nota_vendedor=4.9) for _ in range(5)]
     raro = Anuncio(precio=250, valoraciones=1, nota_vendedor=3, titulo="raro",
                    vendedor_desde=date.today().year)
-    alertas = estudio([*normales, raro])["alertas"]
+    r = estudio([*normales, raro])
+    alertas = r["alertas"]
     assert [a["titulo"] for a in alertas] == ["raro"] and len(alertas[0]["motivos"]) == 3
+    assert r["todos"]["minimo"] == 600
+    assert r["todos"]["atipicos_excluidos_minimo"] == 1
+
+
+def test_minimo_excluye_anuncios_gancho():
+    r = estudio([
+        Anuncio(precio=1, valoraciones=50, titulo="Escucho ofertas"),
+        Anuncio(precio=100, valoraciones=10, titulo="Normal 1"),
+        Anuncio(precio=105, valoraciones=10, titulo="Normal 2"),
+        Anuncio(precio=110, valoraciones=10, titulo="Normal 3"),
+        Anuncio(precio=120, valoraciones=10, titulo="Normal 4"),
+    ])
+    assert r["todos"]["minimo"] == 100
+    assert r["todos"]["minimo_titulo"] == "Normal 1"
+    assert r["todos"]["anuncios_para_minimo"] == 4
+    assert r["todos"]["atipicos_excluidos_minimo"] == 1
+    assert any("60 %" in a for a in r["avisos"])
+
+    # Con menos de 5 anuncios en el grupo no se aplica recorte automático.
+    pequeno = estudio([
+        Anuncio(precio=1, valoraciones=50),
+        Anuncio(precio=100, valoraciones=10),
+        Anuncio(precio=110, valoraciones=10),
+        Anuncio(precio=120, valoraciones=10),
+    ])
+    assert pequeno["todos"]["minimo"] == 1
+    assert "atipicos_excluidos_minimo" not in pequeno["todos"]
+
+
+def test_vendidos_se_separan_de_activos():
+    r = estudio([
+        Anuncio(precio=100, estado="buen_estado", valoraciones=5),
+        Anuncio(precio=120, estado="buen_estado", valoraciones=5),
+        Anuncio(precio=75, estado="buen_estado", valoraciones=12, vendido=True, titulo="Cerrado 1"),
+        Anuncio(precio=85, estado="buen_estado", valoraciones=8, vendido=True, reservado=True),
+        Anuncio(precio=20, estado="averiado", valoraciones=8, vendido=True),
+    ])
+    assert r["todos"]["anuncios"] == 2 and r["todos"]["minimo"] == 100
+    assert r["vendidos"]["anuncios"] == 2 and r["vendidos"]["media"] == 80
+    assert r["vendidos"]["minimo"] == 75 and r["vendidos"]["minimo_titulo"] == "Cerrado 1"
+    assert r["descartados"] == {"averiado": 1}
+    assert any("vendidos" in a for a in r["avisos"])
+
+
+def test_solo_anuncios_vendidos():
+    r = estudio([
+        Anuncio(precio=50, valoraciones=5, vendido=True),
+        Anuncio(precio=70, valoraciones=5, vendido=True),
+    ])
+    assert r["todos"] is None
+    assert r["vendidos"]["media"] == 60 and r["vendidos"]["minimo"] == 50
 
 
 @pytest.mark.parametrize("datos,esperada", [
@@ -125,3 +178,23 @@ def test_historial_omite_maximo_de_estudios_anteriores(tmp_path, monkeypatch):
     guardado = almacen.estudios("G733")[0]
     assert guardado["todos"] == guardado["nuevos"] == {"media": 70, "minimo": 60}
     assert guardado["usados"] is None
+
+
+def test_almacen_listar_actualizar_y_eliminar(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRUEBA_DATOS", str(tmp_path))
+    almacen = Almacen("prueba")
+    a = almacen.crear({"titulo": "Uno", "precio": 10})
+    b = almacen.crear({"titulo": "Dos", "precio": 20})
+    almacen.actualizar_estado(b["id"], "publicado", item_id="item-2")
+
+    assert [x["id"] for x in almacen.listar("borrador")] == [a["id"]]
+    assert [x["id"] for x in almacen.listar("publicado")] == [b["id"]]
+
+    almacen.cambiar_estado(a["id"], "borrador", "publicando")
+    with pytest.raises(ValueError, match="publicándose"):
+        almacen.eliminar(a["id"])
+
+    almacen.cambiar_estado(a["id"], "publicando", "borrador", limpiar_item_id=True)
+    eliminado = almacen.eliminar(a["id"])
+    assert eliminado["id"] == a["id"]
+    assert [x["id"] for x in almacen.listar()] == [b["id"]]

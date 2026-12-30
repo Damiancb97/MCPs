@@ -25,11 +25,15 @@ mcp = MCPServer(
 
 LEE = ToolAnnotations(read_only_hint=True)
 LOCAL = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+LOCAL_DESTRUCTIVO = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
 
 Estado = Literal[
     "nuevo_con_etiquetas", "nuevo_sin_etiquetas", "muy_bueno", "bueno", "satisfactorio",
     "no_funciona_del_todo",
 ]
+EstadoPublicacion = Literal["borrador", "publicado", "vendido"]
 NUEVOS = {"nuevo_con_etiquetas", "nuevo_sin_etiquetas"}
 AVERIADOS = {"no_funciona_del_todo"}
 
@@ -65,6 +69,15 @@ def _errores(f):
     return envoltorio
 
 
+def _precio_comprador(precio: float) -> dict:
+    """Protección al comprador orientativa en Vinted (~5 % + 0,70 €, sin envío)."""
+    proteccion = round(0.70 + precio * 0.05, 2)
+    return {
+        "proteccion_comprador_orientativa": proteccion,
+        "precio_comprador_orientativo": round(precio + proteccion, 2),
+    }
+
+
 @mcp.tool(annotations=LOCAL)
 @_errores
 def analizar_precios(
@@ -73,20 +86,22 @@ def analizar_precios(
     min_valoraciones: Annotated[int, Field(ge=0)] = 1,
     valoraciones_solo_para_minimo: bool = False,
 ) -> dict:
-    """Calcula media, mediana y mínimo de los anuncios, separando usados, nuevos y lotes.
+    """Calcula media, mediana y mínimo de los anuncios, separando usados, nuevos, lotes y vendidos.
 
     Los anuncios salen de lo que comparta la persona: texto copiado de la página, capturas o datos
-    escritos. Usa el precio del artículo, no el que incluye la protección al comprador. Deja vacío lo
+    escritos. Usa el precio del artículo, no el que incluye la protección al comprador. Marca
+    vendido=True cuando el anuncio ya aparezca vendido para separarlo de los activos. Deja vacío lo
     que no se vea; no lo supongas. Descarta duplicados, reservados, los que no funcionan y,
-    por defecto, vendedores sin reseñas. Si piden la media general y el mínimo de perfiles con
-    reseñas, usa valoraciones_solo_para_minimo=True. El mínimo será nulo si nadie alcanza
-    min_valoraciones. Avisa de los sospechosos y guarda el estudio.
+    por defecto, vendedores sin reseñas. En grupos de 5 o más anuncios, los precios sospechosamente
+    bajos (< 60 % de la mediana) no entran en el mínimo. Si piden la media general y el mínimo de
+    perfiles con reseñas, usa valoraciones_solo_para_minimo=True. El mínimo será nulo si nadie
+    alcanza min_valoraciones. Avisa de los sospechosos y guarda el estudio.
     """
     resumen = precios.analizar(
         anuncios, NUEVOS, AVERIADOS, min_valoraciones,
         valoraciones_solo_para_minimo=valoraciones_solo_para_minimo,
     )
-    if resumen["todos"]:
+    if resumen["todos"] or resumen["vendidos"]:
         _almacen().guardar_estudio(producto, resumen)
     return resumen
 
@@ -105,16 +120,21 @@ def calcular_beneficio(
     coste: Annotated[float, Field(ge=0, description="Lo que costó comprarlo o fabricarlo")],
     otros: Annotated[float, Field(ge=0, description="Embalaje, luz, promoción...")] = 0,
 ) -> dict:
-    """Beneficio, margen y precio mínimo para no perder dinero. No incluye impuestos.
+    """Beneficio, margen, precio mínimo para no perder y precio orientativo para el comprador.
 
-    En Vinted el envío y la tasa los paga el comprador, por eso no se piden.
+    No incluye impuestos. En Vinted el envío y la tasa los paga el comprador; se añade el coste
+    orientativo de protección al comprador (~5 % + 0,70 €, sin envío) para ajustar precios.
     """
-    return precios.beneficio(precio_venta, coste, otros=otros)
+    return {**precios.beneficio(precio_venta, coste, otros=otros), **_precio_comprador(precio_venta)}
 
 
 def _con_pendientes(guardado: dict) -> dict:
     campos = ("estado", "categoria", "tamano_paquete")
-    return {**guardado, "falta_por_decidir": [k for k in campos if not guardado.get(k)]}
+    return {
+        **guardado,
+        **_precio_comprador(guardado["precio"]),
+        "falta_por_decidir": [k for k in campos if not guardado.get(k)],
+    }
 
 
 @mcp.tool(annotations=LOCAL)
@@ -136,9 +156,40 @@ def revisar_borrador(borrador_id: int) -> dict:
 
 @mcp.tool(annotations=LEE)
 @_errores
-def listar_borradores() -> list[dict]:
-    """Los borradores guardados."""
-    return _almacen().listar()
+def listar_borradores(estado: EstadoPublicacion | None = None) -> list[dict]:
+    """Los borradores guardados. Con estado, filtra por 'borrador', 'publicado' o 'vendido'."""
+    return _almacen().listar(estado)
+
+
+@mcp.tool(annotations=LOCAL)
+@_errores
+def marcar_borrador(
+    borrador_id: int,
+    estado: EstadoPublicacion,
+    url: str | None = None,
+) -> dict:
+    """Cambia el estado local de un borrador ('borrador', 'publicado' o 'vendido').
+
+    Opcionalmente guarda la URL del anuncio en Vinted (en item_id) para tenerlo localizado.
+    """
+    enlace = url.strip() if url is not None else None
+    if enlace is not None and not enlace.startswith(("http://", "https://")):
+        raise ValueError("La URL debe empezar por http:// o https://.")
+    actualizado = _almacen().actualizar_estado(
+        borrador_id,
+        estado,
+        item_id=enlace,
+        limpiar_item_id=(estado == "borrador" and enlace is None),
+    )
+    return _con_pendientes(actualizado)
+
+
+@mcp.tool(annotations=LOCAL_DESTRUCTIVO)
+@_errores
+def eliminar_borrador(borrador_id: int) -> dict:
+    """Elimina un borrador de la base de datos local."""
+    b = _almacen().eliminar(borrador_id)
+    return {"eliminado": True, "id": borrador_id, "titulo": b["titulo"]}
 
 
 def main() -> None:

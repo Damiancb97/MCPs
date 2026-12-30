@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from ventas_comun import precios
 from ventas_comun.almacen import Almacen
 
@@ -22,19 +22,23 @@ mcp = MCPServer(
         " de forma automática. analizar_precios trabaja con los que se le pasen.\n"
         "- Para comparar con Vinted, haz el mismo estudio con el servidor de Vinted.\n"
         "- No inventes el estado, los accesorios ni el funcionamiento del producto: pregúntalo.\n"
-        "- Antes de publicar, cambiar un precio o marcar algo como vendido, enseña a la persona"
-        " exactamente qué se va a hacer y espera su sí."
+        "- Antes de publicar, añadir fotos, cambiar un precio o marcar algo como vendido, enseña a"
+        " la persona exactamente qué se va a hacer y espera su sí."
     ),
 )
 
 LEE = ToolAnnotations(read_only_hint=True)
 LOCAL = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+LOCAL_DESTRUCTIVO = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
 PUBLICA = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
 
 
 Estado = Literal[
     "sin_abrir", "nuevo", "en_su_caja", "como_nuevo", "buen_estado", "aceptable", "averiado"
 ]
+EstadoPublicacion = Literal["borrador", "publicando", "incierto", "publicado"]
 NUEVOS = {"sin_abrir", "nuevo"}
 AVERIADOS = {"averiado"}
 
@@ -57,12 +61,26 @@ class Borrador(BaseModel):
         default_factory=dict,
         description="Atributos con los ids que devuelve atributos_categoria (brand, condition...)",
     )
+    hashtags: list[str] = Field(
+        default_factory=list, max_length=10,
+        description="Etiquetas sin #, p. ej. ['gaming', 'auriculares']",
+    )
     fotos: list[str] = Field(
         default_factory=list, max_length=10,
         description="URLs públicas y directas a JPG de hasta 10 MB. La primera es la portada",
     )
     envio: bool = True
     peso_max_kg: Literal[1, 2, 5, 10, 20, 30] | None = None
+
+    @field_validator("hashtags")
+    @classmethod
+    def _limpiar_hashtags(cls, etiquetas: list[str]) -> list[str]:
+        limpias: list[str] = []
+        for e in etiquetas:
+            t = e.strip().lstrip("#").strip()
+            if t and t not in limpias:
+                limpias.append(t)
+        return limpias
 
 
 def _errores(f):
@@ -92,15 +110,18 @@ def _cuerpo(b: Borrador) -> dict:
     envio: dict = {"allowed_by_user": b.envio}
     if b.envio:
         envio["max_weight_kg"] = b.peso_max_kg
+    item: dict = {
+        "category_leaf_id": b.categoria_id,
+        "title": b.titulo,
+        "description": b.descripcion,
+        "price": {"cash_amount": b.precio, "currency": "EUR"},
+        "attributes": b.atributos,
+        "delivery": envio,
+    }
+    if b.hashtags:
+        item["hashtags"] = b.hashtags
     return {
-        "item": {
-            "category_leaf_id": b.categoria_id,
-            "title": b.titulo,
-            "description": b.descripcion,
-            "price": {"cash_amount": b.precio, "currency": "EUR"},
-            "attributes": b.atributos,
-            "delivery": envio,
-        },
+        "item": item,
         "main_image": {"url": b.fotos[0]},
     }
 
@@ -116,19 +137,21 @@ def analizar_precios(
     solo_con_envio: bool = False,
     valoraciones_solo_para_minimo: bool = False,
 ) -> dict:
-    """Calcula media, mediana y mínimo de los anuncios, separando usados, nuevos y lotes.
+    """Calcula media, mediana y mínimo de los anuncios, separando usados, nuevos, lotes y vendidos.
 
     Los anuncios salen de lo que comparta la persona: texto copiado de la página, capturas o datos
-    escritos. Deja vacío lo que no se vea; no lo supongas. Descarta duplicados, reservados,
-    averiados y, por defecto, vendedores sin reseñas. Si piden la media general y el mínimo de
-    perfiles con reseñas, usa valoraciones_solo_para_minimo=True. El mínimo será nulo si nadie
-    alcanza min_valoraciones. Avisa de los sospechosos y guarda el estudio.
+    escritos. Marca vendido=True cuando el anuncio ya aparezca vendido para separarlo de los
+    activos. Deja vacío lo que no se vea; no lo supongas. Descarta duplicados, reservados,
+    averiados y, por defecto, vendedores sin reseñas. En grupos de 5 o más anuncios, los precios
+    sospechosamente bajos (< 60 % de la mediana) no entran en el mínimo. Si piden la media general
+    y el mínimo de perfiles con reseñas, usa valoraciones_solo_para_minimo=True. El mínimo será
+    nulo si nadie alcanza min_valoraciones. Avisa de los sospechosos y guarda el estudio.
     """
     resumen = precios.analizar(
         anuncios, NUEVOS, AVERIADOS, min_valoraciones, solo_con_envio,
         valoraciones_solo_para_minimo=valoraciones_solo_para_minimo,
     )
-    if resumen["todos"]:
+    if resumen["todos"] or resumen["vendidos"]:
         _almacen().guardar_estudio(producto, resumen)
     return resumen
 
@@ -167,9 +190,9 @@ def guardar_borrador(borrador: Borrador, borrador_id: int | None = None) -> dict
 
 @mcp.tool(annotations=LEE)
 @_errores
-def listar_borradores() -> list[dict]:
-    """Los borradores guardados, con su estado de publicación."""
-    return _almacen().listar()
+def listar_borradores(estado: EstadoPublicacion | None = None) -> list[dict]:
+    """Los borradores guardados, con su estado de publicación. Opcionalmente filtra por estado."""
+    return _almacen().listar(estado)
 
 
 @mcp.tool(annotations=LEE)
@@ -187,6 +210,46 @@ def revisar_borrador(borrador_id: int) -> dict:
     }
 
 
+@mcp.tool(annotations=LOCAL_DESTRUCTIVO)
+@_errores
+def eliminar_borrador(borrador_id: int) -> dict:
+    """Elimina un borrador de la base de datos local. No borra anuncios ya publicados en Wallapop."""
+    b = _almacen().eliminar(borrador_id)
+    return {"eliminado": True, "id": borrador_id, "titulo": b["titulo"]}
+
+
+@mcp.tool(annotations=LOCAL)
+@_errores
+def resolver_borrador_incierto(
+    borrador_id: int,
+    publicado: bool,
+    item_id: str | None = None,
+) -> dict:
+    """Desbloquea un borrador que quedó en estado 'incierto' tras un corte al publicar.
+
+    Comprueba primero mis_anuncios:
+    - Si el anuncio sí se publicó en Wallapop, pasa publicado=True y su item_id.
+    - Si no se publicó, pasa publicado=False para devolverlo a 'borrador' y poder editarlo o reintentar.
+    """
+    a = _almacen()
+    guardado = a.ver(borrador_id)
+    if guardado["estado_publicacion"] != "incierto":
+        raise ValueError(
+            f"El borrador {borrador_id} está en estado '{guardado['estado_publicacion']}', "
+            "no en 'incierto'."
+        )
+    if publicado:
+        id_limpio = (item_id or "").strip()
+        if not id_limpio:
+            raise ValueError("Si publicado=True, debes indicar el item_id del anuncio en Wallapop.")
+        ok = a.cambiar_estado(borrador_id, "incierto", "publicado", id_limpio)
+    else:
+        ok = a.cambiar_estado(borrador_id, "incierto", "borrador", limpiar_item_id=True)
+    if not ok:
+        raise ValueError(f"El borrador {borrador_id} cambió de estado mientras se resolvía.")
+    return a.ver(borrador_id)
+
+
 # --- API oficial (requiere Wallapop Pro) -----------------------------------
 
 @mcp.tool(annotations=LEE)
@@ -198,7 +261,7 @@ def estado_conexion() -> dict:
             "conectado": False,
             "funciona_sin_conectar": [
                 "analizar_precios", "historial_precios", "calcular_beneficio", "guardar_borrador",
-                "listar_borradores", "revisar_borrador",
+                "listar_borradores", "revisar_borrador", "eliminar_borrador",
             ],
             "para_conectar": "Suscripción Pro y ejecutar 'wallapop-mcp login' en el servidor.",
         }
@@ -274,6 +337,35 @@ def publicar_borrador(borrador_id: int, confirmado: bool = False) -> dict:
         except ErrorWallapop as e:
             fallos.append({"foto": url, "error": str(e)})
     return {"publicado": True, "item_id": item, "fotos_con_error": fallos}
+
+
+@mcp.tool(annotations=PUBLICA)
+@_errores
+def anadir_fotos(
+    item_id: str,
+    fotos: Annotated[list[str], Field(min_length=1, max_length=10)],
+    orden_inicial: Annotated[int, Field(ge=0)] | None = None,
+) -> dict:
+    """Añade fotos (URLs públicas http/https a JPG) a un anuncio ya publicado en Wallapop.
+
+    Útil para reintentar fotos que fallaron al publicar o sumar fotos adicionales. Si no se indica
+    orden_inicial, se añaden a continuación de las existentes. Pide antes el sí de la persona.
+    """
+    if any(not u.startswith(("http://", "https://")) for u in fotos):
+        raise ValueError("Todas las fotos deben ser URLs http:// o https://.")
+    w = Wallapop()
+    inicio = len(w.ver(item_id).get("images") or []) if orden_inicial is None else orden_inicial
+    if inicio + len(fotos) > 10:
+        raise ValueError("Wallapop admite un máximo de 10 fotos por anuncio.")
+    anadidas = []
+    fallos = []
+    for orden, url in enumerate(fotos, start=inicio):
+        try:
+            w.anadir_foto(item_id, url, orden)
+            anadidas.append({"foto": url, "orden": orden})
+        except ErrorWallapop as e:
+            fallos.append({"foto": url, "orden": orden, "error": str(e)})
+    return {"item_id": item_id, "anadidas": anadidas, "fotos_con_error": fallos}
 
 
 @mcp.tool(annotations=PUBLICA)

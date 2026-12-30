@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 CARO = 200  # euros a partir de los que una cuenta nueva merece cuidado
+FACTOR_ATIPICO_BAJO = 0.6  # por debajo del 60 % de la mediana (con >= 5 anuncios) es sospechoso
 
 
 class Anuncio(BaseModel):
@@ -24,6 +25,7 @@ class Anuncio(BaseModel):
     con_extras: bool = Field(False, description="True si es un lote: juegos, segundo mando...")
     url: str | None = None
     reservado: bool = False
+    vendido: bool = Field(False, description="True si el anuncio ya aparece como vendido")
     admite_envio: bool | None = Field(None, description="Vacío si no se sabe")
     nota_vendedor: float | None = Field(None, ge=0, le=5, description="Nota media, de 0 a 5")
     vendedor_desde: int | None = Field(None, ge=2008, description="Año de alta del vendedor")
@@ -34,13 +36,17 @@ def _grupo(anuncios: list[Anuncio], min_valoraciones: int) -> dict | None:
     if not anuncios:
         return None
     precios = sorted(a.precio for a in anuncios)
+    mediana = median(precios)
     p25 = quantiles(precios, n=4, method="inclusive")[0] if len(precios) > 1 else precios[0]
-    candidatos = [a for a in anuncios if (a.valoraciones or 0) >= min_valoraciones]
+    umbral_atipico = mediana * FACTOR_ATIPICO_BAJO if len(precios) >= 5 else 0
+    con_resenas = [a for a in anuncios if (a.valoraciones or 0) >= min_valoraciones]
+    candidatos = [a for a in con_resenas if a.precio >= umbral_atipico]
+    atipicos_minimo = len(con_resenas) - len(candidatos)
     barato = min(candidatos, key=lambda a: a.precio, default=None)
-    return {
+    resultado = {
         "anuncios": len(precios),
         "media": round(mean(precios), 2),
-        "mediana": round(median(precios), 2),
+        "mediana": round(mediana, 2),
         "anuncios_para_minimo": len(candidatos),
         "minimo": barato.precio if barato else None,
         "minimo_titulo": barato.titulo if barato else None,
@@ -48,6 +54,9 @@ def _grupo(anuncios: list[Anuncio], min_valoraciones: int) -> dict | None:
         "minimo_valoraciones": barato.valoraciones if barato else None,
         "venta_rapida": round(p25, 2),
     }
+    if atipicos_minimo:
+        resultado["atipicos_excluidos_minimo"] = atipicos_minimo
+    return resultado
 
 
 def _cuenta_nueva(a: Anuncio) -> bool:
@@ -85,7 +94,7 @@ def _alertas(anuncios: list[Anuncio]) -> list[dict]:
     alertas = []
     for a in anuncios:
         motivos = []
-        if len(anuncios) >= 5 and a.precio < centro * 0.6:
+        if len(anuncios) >= 5 and a.precio < centro * FACTOR_ATIPICO_BAJO:
             motivos.append("precio muy por debajo del resto")
         if a.nota_vendedor is not None and a.nota_vendedor < 4:
             motivos.append("vendedor con nota baja")
@@ -109,6 +118,7 @@ def analizar(
     valoraciones_solo_para_minimo: bool = False,
 ) -> dict:
     validos: list[Anuncio] = []
+    vendidos: list[Anuncio] = []
     descartes = dict.fromkeys(
         ("duplicado", "reservado", "averiado", "sin_envio", "pocas_valoraciones",
          "valoraciones_desconocidas"), 0,
@@ -121,7 +131,7 @@ def analizar(
             continue
         if enlace:
             vistos.add(enlace)
-        if a.reservado:
+        if not a.vendido and a.reservado:
             descartes["reservado"] += 1
         elif solo_con_envio and not a.admite_envio:
             descartes["sin_envio"] += 1
@@ -130,29 +140,51 @@ def analizar(
         elif not valoraciones_solo_para_minimo and (a.valoraciones or 0) < min_valoraciones:
             motivo = "valoraciones_desconocidas" if a.valoraciones is None else "pocas_valoraciones"
             descartes[motivo] += 1
+        elif a.vendido:
+            vendidos.append(a)
         else:
             validos.append(a)
 
     usados = [a for a in validos if a.estado and a.estado not in nuevos]
     sin_usar = [a for a in validos if a.estado in nuevos]
-    avisos = ["Son precios pedidos por los vendedores, no precios de venta final."]
-    if len(validos) < 5:
-        avisos.append(f"Muestra pequeña ({len(validos)} anuncios): tómalo como orientación.")
-    sin_estado = sum(a.estado is None for a in validos)
-    if sin_estado:
-        avisos.append(f"{sin_estado} anuncios sin estado: solo cuentan en 'todos'.")
-    if valoraciones_solo_para_minimo and min_valoraciones:
-        resenas = "una reseña" if min_valoraciones == 1 else f"{min_valoraciones} reseñas"
-        avisos.append(f"Solo para el mínimo se exigen perfiles con al menos {resenas}.")
-    return {
-        "min_valoraciones": min_valoraciones,
-        "valoraciones_solo_para_minimo": valoraciones_solo_para_minimo,
+    grupos = {
         "todos": _grupo(validos, min_valoraciones),
         "usados": _grupo([a for a in usados if not a.con_extras], min_valoraciones),
         "usados_con_extras": _grupo([a for a in usados if a.con_extras], min_valoraciones),
         "nuevos": _grupo([a for a in sin_usar if not a.con_extras], min_valoraciones),
         "nuevos_con_extras": _grupo([a for a in sin_usar if a.con_extras], min_valoraciones),
         "vendedores_fiables": _grupo([a for a in validos if confianza(a) == "alta"], min_valoraciones),
+        "vendidos": _grupo(vendidos, min_valoraciones),
+    }
+
+    avisos: list[str] = []
+    if validos:
+        avisos.append("Son precios pedidos por los vendedores, no precios de venta final.")
+    if vendidos:
+        avisos.append(
+            "Los anuncios vendidos se muestran aparte en 'vendidos' y no entran en los grupos activos."
+        )
+    if validos and len(validos) < 5:
+        avisos.append(f"Muestra pequeña ({len(validos)} anuncios): tómalo como orientación.")
+    elif not validos and vendidos and len(vendidos) < 5:
+        avisos.append(f"Muestra pequeña ({len(vendidos)} anuncios vendidos): tómalo como orientación.")
+    elif not validos and not vendidos:
+        avisos.append("Son precios pedidos por los vendedores, no precios de venta final.")
+        avisos.append("Muestra pequeña (0 anuncios): tómalo como orientación.")
+    sin_estado = sum(a.estado is None for a in validos)
+    if sin_estado:
+        avisos.append(f"{sin_estado} anuncios sin estado: solo cuentan en 'todos'.")
+    if valoraciones_solo_para_minimo and min_valoraciones:
+        resenas = "una reseña" if min_valoraciones == 1 else f"{min_valoraciones} reseñas"
+        avisos.append(f"Solo para el mínimo se exigen perfiles con al menos {resenas}.")
+    if any(g and g.get("atipicos_excluidos_minimo") for g in grupos.values()):
+        avisos.append(
+            "Se excluyeron del mínimo los anuncios con precio muy por debajo de la mediana (< 60 %)."
+        )
+    return {
+        "min_valoraciones": min_valoraciones,
+        "valoraciones_solo_para_minimo": valoraciones_solo_para_minimo,
+        **grupos,
         "confianza_vendedores": dict(Counter(confianza(a) for a in validos)),
         "alertas": _alertas(validos),
         "descartados": {k: v for k, v in descartes.items() if v},

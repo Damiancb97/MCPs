@@ -70,19 +70,64 @@ class Almacen:
             raise ValueError(f"No existe el borrador {id_}.")
         return self._borrador(f)
 
-    def listar(self) -> list[dict]:
+    def listar(self, estado: str | None = None) -> list[dict]:
         with closing(self._conectar()) as c:
-            filas = c.execute("SELECT * FROM borradores ORDER BY id DESC").fetchall()
+            if estado is None:
+                filas = c.execute("SELECT * FROM borradores ORDER BY id DESC").fetchall()
+            else:
+                filas = c.execute(
+                    "SELECT * FROM borradores WHERE estado=? ORDER BY id DESC", (estado,)
+                ).fetchall()
         return [self._borrador(f) for f in filas]
 
-    def cambiar_estado(self, id_: int, desde: str, hasta: str, item_id: str | None = None) -> bool:
+    def eliminar(self, id_: int) -> dict:
+        borrador = self.ver(id_)
+        if borrador["estado_publicacion"] == "publicando":
+            raise ValueError(f"El borrador {id_} está publicándose ahora mismo; espera a que acabe.")
+        with closing(self._conectar()) as c, c:
+            n = c.execute(
+                "DELETE FROM borradores WHERE id=? AND estado!='publicando'", (id_,)
+            ).rowcount
+        if not n:
+            raise ValueError(f"No se pudo eliminar el borrador {id_}.")
+        return borrador
+
+    def cambiar_estado(
+        self, id_: int, desde: str, hasta: str, item_id: str | None = None,
+        limpiar_item_id: bool = False,
+    ) -> bool:
         """Cambio atómico: evita publicar dos veces el mismo borrador."""
         with closing(self._conectar()) as c, c:
+            if limpiar_item_id:
+                return c.execute(
+                    "UPDATE borradores SET estado=?, item_id=NULL, actualizado=?"
+                    " WHERE id=? AND estado=?",
+                    (hasta, _ahora(), id_, desde),
+                ).rowcount == 1
             return c.execute(
                 "UPDATE borradores SET estado=?, item_id=COALESCE(?, item_id), actualizado=?"
                 " WHERE id=? AND estado=?",
                 (hasta, item_id, _ahora(), id_, desde),
             ).rowcount == 1
+
+    def actualizar_estado(
+        self, id_: int, hasta: str, item_id: str | None = None, limpiar_item_id: bool = False,
+    ) -> dict:
+        """Cambia el estado de un borrador local (p. ej. seguimiento manual en Vinted)."""
+        self.ver(id_)
+        with closing(self._conectar()) as c, c:
+            if limpiar_item_id:
+                c.execute(
+                    "UPDATE borradores SET estado=?, item_id=NULL, actualizado=? WHERE id=?",
+                    (hasta, _ahora(), id_),
+                )
+            else:
+                c.execute(
+                    "UPDATE borradores SET estado=?, item_id=COALESCE(?, item_id), actualizado=?"
+                    " WHERE id=?",
+                    (hasta, item_id, _ahora(), id_),
+                )
+        return self.ver(id_)
 
     def guardar_estudio(self, producto: str, resumen: dict) -> None:
         with closing(self._conectar()) as c, c:
