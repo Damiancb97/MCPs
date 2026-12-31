@@ -195,3 +195,17 @@ def test_solo_vendidos_guarda_estudio():
     ])
     assert r["todos"] is None and r["vendidos"]["media"] == 70
     assert server.historial_precios("G733")[0]["vendidos"]["minimo"] == 65
+
+
+@pytest.mark.parametrize("url", ["https://", "https://user:pass@x.es/1.jpg", "https://x.es:65536/1.jpg"])
+def test_fotos_invalidas_bloquean_publicacion_y_subida_antes_de_llamar_api(monkeypatch, url):
+    _, llamadas = falso(monkeypatch, lambda req: pytest.fail("No debe llamar a la API"))
+    fotos = ["https://x.es/1.jpg", url]
+    b = server.Borrador(**{**COMPLETO, "fotos": fotos})
+    guardado = server.guardar_borrador(b)
+    assert any("fotos" in campo for campo in guardado["falta_para_publicar_por_api"])
+    with pytest.raises(server.ToolError, match="fotos"):
+        server.publicar_borrador(guardado["id"], confirmado=True)
+    with pytest.raises(server.ToolError):
+        server.anadir_fotos("abc", fotos)
+    assert llamadas == []

@@ -1,0 +1,77 @@
+{
+  "manifest_version": "0.3",
+  "name": "eldorado",
+  "display_name": "Eldorado",
+  "version": "0.2.0",
+  "description": "Valora cuentas de juegos por similitud, calcula comisiones reales y prepara ofertas para Eldorado.gg.",
+  "long_description": "Se conecta por SSH a serverubuntu@100.66.70.87 y usa el MCP que está en ~/projects/MCPs/eldorado. Usa tu clave SSH. No incluyas credenciales de cuentas en los borradores.",
+  "author": {
+    "name": "Damián"
+  },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/LEEME.txt",
+    "mcp_config": {
+      "command": "ssh",
+      "args": [
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "ServerAliveInterval=30",
+        "serverubuntu@100.66.70.87",
+        "projects/MCPs/eldorado/.venv/bin/eldorado-mcp"
+      ],
+      "env": {}
+    }
+  },
+  "tools": [
+    {
+      "name": "analizar_precios",
+      "description": "Media, mediana y mínimo de ofertas de cuentas, sin mezclar juegos ni monedas y separando rangos, extras, tipo de correo y vendidos"
+    },
+    {
+      "name": "valorar_cuenta",
+      "description": "Valora una cuenta concreta filtrando solo comparables compatibles (juego, servidor, rango, cola, banda de skins y RP)"
+    },
+    {
+      "name": "historial_precios",
+      "description": "Estudios de precio y valoraciones anteriores"
+    },
+    {
+      "name": "calcular_beneficio",
+      "description": "Comisiones redondeadas al céntimo superior, mínimos oficiales de retirada, saldo y precio para el comprador"
+    },
+    {
+      "name": "guardar_borrador",
+      "description": "Guarda un borrador de oferta comprobando si contiene correos y credenciales reconocibles"
+    },
+    {
+      "name": "revisar_borrador",
+      "description": "Recupera un borrador y los datos pendientes para publicarlo"
+    },
+    {
+      "name": "listar_borradores",
+      "description": "Lista los borradores, con filtro opcional por estado"
+    },
+    {
+      "name": "marcar_borrador",
+      "description": "Marca un borrador como borrador, publicado (validando URL de eldorado.gg) o vendido"
+    },
+    {
+      "name": "eliminar_borrador",
+      "description": "Elimina un borrador local de forma atómica sin reutilizar su ID"
+    }
+  ],
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin",
+      "linux"
+    ]
+  }
+}

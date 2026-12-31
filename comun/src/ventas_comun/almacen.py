@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,18 +21,58 @@ def _ahora() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# Los nombres y las columnas usados en las sentencias DDL son constantes internas.
+_TABLAS = {
+    "borradores": (
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, datos TEXT NOT NULL,"
+        " estado TEXT NOT NULL DEFAULT 'borrador', item_id TEXT, actualizado TEXT NOT NULL",
+        "id, datos, estado, item_id, actualizado",
+    ),
+    "estudios": (
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, producto TEXT NOT NULL,"
+        " resumen TEXT NOT NULL, fecha TEXT NOT NULL",
+        "id, producto, resumen, fecha",
+    ),
+}
+
+
 class Almacen:
     def __init__(self, nombre: str):
         self.ruta = ruta_db(nombre)
         with closing(self._conectar()) as c, c:
-            c.execute(
-                "CREATE TABLE IF NOT EXISTS borradores (id INTEGER PRIMARY KEY, datos TEXT NOT NULL,"
-                " estado TEXT NOT NULL DEFAULT 'borrador', item_id TEXT, actualizado TEXT NOT NULL)"
+            for tabla, (esquema, _) in _TABLAS.items():
+                c.execute(f"CREATE TABLE IF NOT EXISTS {tabla} ({esquema})")
+            self._asegurar_autoincrement(c)
+
+    @staticmethod
+    def _asegurar_autoincrement(c: sqlite3.Connection) -> None:
+        """Migra las dos tablas antiguas en una única transacción recuperable."""
+        def pendientes() -> list[str]:
+            tablas = c.execute(
+                "SELECT name, sql FROM sqlite_master WHERE type='table'"
+                " AND name IN ('borradores', 'estudios')"
             )
-            c.execute(
-                "CREATE TABLE IF NOT EXISTS estudios (id INTEGER PRIMARY KEY, producto TEXT NOT NULL,"
-                " resumen TEXT NOT NULL, fecha TEXT NOT NULL)"
-            )
+            return [nombre for nombre, sql in tablas if "AUTOINCREMENT" not in sql.upper()]
+
+        if not pendientes():
+            return
+        # sqlite3 no abre por sí solo una transacción para CREATE TABLE.
+        with c:
+            c.execute("BEGIN IMMEDIATE")
+            for tabla in pendientes():  # Otro proceso pudo migrar mientras esperábamos.
+                if tabla == "borradores":
+                    # La migración anterior podía dejar esta tabla vacía al fallar la copia.
+                    resto = c.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='borradores_nueva'"
+                    ).fetchone()
+                    if resto and not c.execute("SELECT 1 FROM borradores_nueva LIMIT 1").fetchone():
+                        c.execute("DROP TABLE borradores_nueva")
+                esquema, columnas = _TABLAS[tabla]
+                temporal = f"{tabla}_migracion"
+                c.execute(f"CREATE TABLE {temporal} ({esquema})")
+                c.execute(f"INSERT INTO {temporal} ({columnas}) SELECT {columnas} FROM {tabla}")
+                c.execute(f"DROP TABLE {tabla}")
+                c.execute(f"ALTER TABLE {temporal} RENAME TO {tabla}")
 
     def _conectar(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.ruta, timeout=10)
@@ -81,16 +122,18 @@ class Almacen:
         return [self._borrador(f) for f in filas]
 
     def eliminar(self, id_: int) -> dict:
-        borrador = self.ver(id_)
-        if borrador["estado_publicacion"] == "publicando":
-            raise ValueError(f"El borrador {id_} está publicándose ahora mismo; espera a que acabe.")
+        """Elimina un borrador de forma atómica; nunca permite borrar uno en estado 'publicando'."""
         with closing(self._conectar()) as c, c:
-            n = c.execute(
-                "DELETE FROM borradores WHERE id=? AND estado!='publicando'", (id_,)
-            ).rowcount
-        if not n:
-            raise ValueError(f"No se pudo eliminar el borrador {id_}.")
-        return borrador
+            fila = c.execute(
+                "DELETE FROM borradores WHERE id=? AND estado!='publicando' RETURNING *",
+                (id_,),
+            ).fetchone()
+            if fila:
+                return self._borrador(fila)
+            existe = c.execute("SELECT estado FROM borradores WHERE id=?", (id_,)).fetchone()
+        if existe:
+            raise ValueError(f"El borrador {id_} está publicándose ahora mismo; espera a que acabe.")
+        raise ValueError(f"No existe el borrador {id_}.")
 
     def cambiar_estado(
         self, id_: int, desde: str, hasta: str, item_id: str | None = None,
@@ -112,22 +155,28 @@ class Almacen:
 
     def actualizar_estado(
         self, id_: int, hasta: str, item_id: str | None = None, limpiar_item_id: bool = False,
+        *, validar: Callable[[dict], None] | None = None,
     ) -> dict:
-        """Cambia el estado de un borrador local (p. ej. seguimiento manual en Vinted)."""
-        self.ver(id_)
+        """Cambia el estado de un borrador local (p. ej. seguimiento manual en Vinted o Eldorado)."""
         with closing(self._conectar()) as c, c:
             if limpiar_item_id:
-                c.execute(
-                    "UPDATE borradores SET estado=?, item_id=NULL, actualizado=? WHERE id=?",
+                fila = c.execute(
+                    "UPDATE borradores SET estado=?, item_id=NULL, actualizado=?"
+                    " WHERE id=? RETURNING *",
                     (hasta, _ahora(), id_),
-                )
+                ).fetchone()
             else:
-                c.execute(
+                fila = c.execute(
                     "UPDATE borradores SET estado=?, item_id=COALESCE(?, item_id), actualizado=?"
-                    " WHERE id=?",
+                    " WHERE id=? RETURNING *",
                     (hasta, item_id, _ahora(), id_),
-                )
-        return self.ver(id_)
+                ).fetchone()
+            if not fila:
+                raise ValueError(f"No existe el borrador {id_}.")
+            actualizado = self._borrador(fila)
+            if validar:
+                validar(actualizado)  # La excepción revierte el UPDATE en esta transacción.
+            return actualizado
 
     def guardar_estudio(self, producto: str, resumen: dict) -> None:
         with closing(self._conectar()) as c, c:

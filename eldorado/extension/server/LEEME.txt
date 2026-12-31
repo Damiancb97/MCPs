@@ -1,0 +1,1 @@
+Esta extensión no lleva programa propio: abre el MCP del servidor con el ssh del sistema.

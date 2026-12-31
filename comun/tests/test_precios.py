@@ -1,14 +1,22 @@
 from datetime import date
+import sqlite3
 
 import pytest
+from pydantic import ValidationError
 
 from ventas_comun import precios
 from ventas_comun.almacen import Almacen
-from ventas_comun.precios import Anuncio, analizar, beneficio, confianza
+from ventas_comun.precios import Anuncio, analizar, beneficio, confianza, validar_url_http
 
 
 def estudio(anuncios, **kw):
     return analizar(anuncios, {"sin_abrir"}, {"averiado"}, **kw)
+
+
+@pytest.mark.parametrize("precio", [float("inf"), float("-inf"), float("nan"), "Infinity"])
+def test_anuncio_rechaza_precios_no_finitos(precio):
+    with pytest.raises(ValidationError, match="finite"):
+        Anuncio(precio=precio)
 
 
 def test_precios_filtra_y_separa():
@@ -67,7 +75,6 @@ def test_minimo_excluye_anuncios_gancho():
     assert r["todos"]["atipicos_excluidos_minimo"] == 1
     assert any("60 %" in a for a in r["avisos"])
 
-    # Con menos de 5 anuncios en el grupo no se aplica recorte automático.
     pequeno = estudio([
         Anuncio(precio=1, valoraciones=50),
         Anuncio(precio=100, valoraciones=10),
@@ -180,6 +187,33 @@ def test_historial_omite_maximo_de_estudios_anteriores(tmp_path, monkeypatch):
     assert guardado["usados"] is None
 
 
+def test_almacen_no_reutiliza_ids_al_eliminar_y_migra_tablas_antiguas(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRUEBA_DATOS", str(tmp_path))
+    # Simula una BD antigua sin AUTOINCREMENT con un borrador existente.
+    db = tmp_path / "ventas.db"
+    with sqlite3.connect(db) as c:
+        c.execute(
+            "CREATE TABLE borradores (id INTEGER PRIMARY KEY, datos TEXT NOT NULL,"
+            " estado TEXT NOT NULL DEFAULT 'borrador', item_id TEXT, actualizado TEXT NOT NULL)"
+        )
+        c.execute(
+            "INSERT INTO borradores (id, datos, actualizado) VALUES (1, '{\"titulo\":\"Antiguo\"}', '2026-01-01')"
+        )
+
+    almacen = Almacen("prueba")
+    eliminado = almacen.eliminar(1)
+    assert eliminado["id"] == 1
+
+    # Tras borrar el 1, el siguiente borrador debe recibir el ID 2 y nunca reutilizar el 1.
+    nuevo = almacen.crear({"titulo": "Nuevo", "precio": 20})
+    assert nuevo["id"] == 2
+
+    # Repetir la eliminación del 1 falla sin tocar el nuevo borrador.
+    with pytest.raises(ValueError, match="No existe el borrador 1"):
+        almacen.eliminar(1)
+    assert [x["id"] for x in almacen.listar()] == [2]
+
+
 def test_almacen_listar_actualizar_y_eliminar(tmp_path, monkeypatch):
     monkeypatch.setenv("PRUEBA_DATOS", str(tmp_path))
     almacen = Almacen("prueba")
@@ -198,3 +232,100 @@ def test_almacen_listar_actualizar_y_eliminar(tmp_path, monkeypatch):
     eliminado = almacen.eliminar(a["id"])
     assert eliminado["id"] == a["id"]
     assert [x["id"] for x in almacen.listar()] == [b["id"]]
+
+
+def test_validar_url_http():
+    assert validar_url_http("https://www.eldorado.gg/oa/1", ("eldorado.gg",)) == "https://www.eldorado.gg/oa/1"
+    for mala in ("https://", "http://localhost/test", "ftp://eldorado.gg/a", "https://eldorado.gg con espacio"):
+        with pytest.raises(ValueError):
+            validar_url_http(mala)
+    with pytest.raises(ValueError, match="eldorado.gg"):
+        validar_url_http("https://ejemplo.com/oa/1", ("eldorado.gg",))
+
+
+def test_minimo_y_alertas_solo_usan_perfiles_elegibles():
+    r = estudio([
+        Anuncio(precio=40, valoraciones=2),
+        *(Anuncio(precio=p, valoraciones=0) for p in (130, 140, 150, 160)),
+    ], valoraciones_solo_para_minimo=True)
+    assert r["todos"]["media"] == 124
+    assert r["todos"]["minimo"] == 40
+    assert not r["alertas"]
+
+
+@pytest.mark.parametrize("puerto", ["abc", "-1", "65536", "0", ""])
+def test_url_rechaza_puertos_invalidos(puerto):
+    with pytest.raises(ValueError, match="puerto"):
+        validar_url_http(f"https://eldorado.gg:{puerto}/oa/1")
+
+
+@pytest.mark.parametrize("restos", ["sin_tabla", "vacia", "con_datos"])
+def test_migracion_revierte_fallo_y_permite_reintentar(tmp_path, monkeypatch, restos):
+    monkeypatch.setenv("PRUEBA_DATOS", str(tmp_path))
+    with sqlite3.connect(tmp_path / "ventas.db") as c:
+        c.execute("CREATE TABLE borradores (id INTEGER PRIMARY KEY, datos TEXT, estado TEXT,"
+                  " item_id TEXT, actualizado TEXT)")
+        c.execute("""INSERT INTO borradores VALUES (11, '{"titulo":"Original"}', 'publicado', 'abc', 'ayer')""")
+        if restos != "sin_tabla":
+            c.execute("CREATE TABLE borradores_nueva AS SELECT * FROM borradores WHERE 0")
+            if restos == "con_datos":
+                c.execute("INSERT INTO borradores_nueva SELECT * FROM borradores")
+        c.commit()
+
+        # Interrumpir después del DROP de la original, justo antes del cambio de nombre.
+        def interrumpir(accion, *_):
+            return sqlite3.SQLITE_DENY if accion == sqlite3.SQLITE_ALTER_TABLE else sqlite3.SQLITE_OK
+
+        c.set_authorizer(interrumpir)
+        with pytest.raises(sqlite3.DatabaseError):
+            Almacen._asegurar_autoincrement(c)
+        c.set_authorizer(None)
+        assert c.execute("SELECT id, item_id FROM borradores").fetchall() == [(11, "abc")]
+        assert not c.execute("SELECT 1 FROM sqlite_master WHERE name='borradores_migracion'").fetchone()
+
+    almacen = Almacen("prueba")
+    assert almacen.ver(11) == {
+        "id": 11, "titulo": "Original", "estado_publicacion": "publicado",
+        "item_id": "abc", "actualizado": "ayer",
+    }
+    almacen.eliminar(11)
+    assert almacen.crear({"titulo": "Nuevo"})["id"] == 12
+    with sqlite3.connect(tmp_path / "ventas.db") as c:
+        if restos == "con_datos":
+            assert c.execute("SELECT id FROM borradores_nueva").fetchall() == [(11,)]
+        else:
+            assert not c.execute("SELECT 1 FROM sqlite_master WHERE name='borradores_nueva'").fetchone()
+
+
+def test_migracion_estudios_y_borradores_es_atomica(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRUEBA_DATOS", str(tmp_path))
+    db = tmp_path / "ventas.db"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE borradores (id INTEGER PRIMARY KEY, datos TEXT, estado TEXT,"
+                  " item_id TEXT, actualizado TEXT)")
+        c.execute("CREATE TABLE estudios (id INTEGER PRIMARY KEY, producto TEXT, resumen TEXT, fecha TEXT)")
+        c.execute("""INSERT INTO estudios VALUES (15, 'LoL', '{"media":52}', 'ayer')""")
+        c.execute("""INSERT INTO borradores VALUES (11, '{"titulo":"Original"}', 'vendido', 'abc', 'ayer')""")
+        c.commit()
+
+        def interrumpir(accion, tabla, *_):
+            if accion == sqlite3.SQLITE_INSERT and tabla == "estudios_migracion":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        c.set_authorizer(interrumpir)
+        with pytest.raises(sqlite3.DatabaseError):
+            Almacen._asegurar_autoincrement(c)
+        c.set_authorizer(None)
+        assert not c.execute("SELECT 1 FROM sqlite_master WHERE sql LIKE '%AUTOINCREMENT%'").fetchall()
+        assert c.execute("SELECT id FROM estudios").fetchall() == [(15,)]
+        assert c.execute("SELECT id FROM borradores").fetchall() == [(11,)]
+
+    almacen = Almacen("prueba")
+    assert almacen.estudios("LoL") == [{"producto": "LoL", "fecha": "ayer", "media": 52}]
+    assert almacen.ver(11)["estado_publicacion"] == "vendido"
+    with sqlite3.connect(db) as c:
+        c.execute("DELETE FROM estudios")
+    Almacen("prueba").guardar_estudio("LoL", {"media": 55})
+    with sqlite3.connect(db) as c:
+        assert c.execute("SELECT id FROM estudios").fetchall() == [(16,)]

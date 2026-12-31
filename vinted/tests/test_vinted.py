@@ -86,3 +86,12 @@ def test_borradores_ciclo_completo():
         server.guardar_borrador(b, 99)
     with pytest.raises(server.ToolError):
         server.eliminar_borrador(99)
+
+
+@pytest.mark.parametrize("url", ["https://", "https://user:pass@vinted.es/1", "https://vinted.es:abc/1"])
+def test_marcar_rechaza_url_invalida_sin_cambiar_estado(url):
+    b = Borrador(titulo="Sudadera Nike", descripcion="Con una mancha", precio=15, talla="M")
+    original = server.guardar_borrador(b)
+    with pytest.raises(server.ToolError):
+        server.marcar_borrador(original["id"], "publicado", url=url)
+    assert server.revisar_borrador(original["id"]) == original

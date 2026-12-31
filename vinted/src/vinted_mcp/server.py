@@ -172,9 +172,7 @@ def marcar_borrador(
 
     Opcionalmente guarda la URL del anuncio en Vinted (en item_id) para tenerlo localizado.
     """
-    enlace = url.strip() if url is not None else None
-    if enlace is not None and not enlace.startswith(("http://", "https://")):
-        raise ValueError("La URL debe empezar por http:// o https://.")
+    enlace = precios.validar_url_http(url) if url is not None else None
     actualizado = _almacen().actualizar_estado(
         borrador_id,
         estado,

@@ -72,6 +72,11 @@ class Borrador(BaseModel):
     envio: bool = True
     peso_max_kg: Literal[1, 2, 5, 10, 20, 30] | None = None
 
+    @field_validator("fotos")
+    @classmethod
+    def _limpiar_fotos(cls, fotos: list[str]) -> list[str]:
+        return [url.strip() for url in fotos]
+
     @field_validator("hashtags")
     @classmethod
     def _limpiar_hashtags(cls, etiquetas: list[str]) -> list[str]:
@@ -99,8 +104,11 @@ def _faltan(b: Borrador) -> list[str]:
         faltan.append("categoria_id")
     if not b.fotos:
         faltan.append("fotos (al menos una URL pública a un JPG)")
-    if any(not u.startswith(("http://", "https://")) for u in b.fotos):
-        faltan.append("fotos con URL http(s)")
+    try:
+        for foto in b.fotos:
+            precios.validar_url_http(foto)
+    except ValueError:
+        faltan.append("fotos con URL http(s) válida")
     if b.envio and not b.peso_max_kg:
         faltan.append("peso_max_kg")
     return faltan
@@ -351,8 +359,7 @@ def anadir_fotos(
     Útil para reintentar fotos que fallaron al publicar o sumar fotos adicionales. Si no se indica
     orden_inicial, se añaden a continuación de las existentes. Pide antes el sí de la persona.
     """
-    if any(not u.startswith(("http://", "https://")) for u in fotos):
-        raise ValueError("Todas las fotos deben ser URLs http:// o https://.")
+    fotos = [precios.validar_url_http(foto) for foto in fotos]
     w = Wallapop()
     inicio = len(w.ver(item_id).get("images") or []) if orden_inicial is None else orden_inicial
     if inicio + len(fotos) > 10:

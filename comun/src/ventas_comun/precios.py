@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import date
 from statistics import mean, median, quantiles
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
@@ -13,10 +14,35 @@ CARO = 200  # euros a partir de los que una cuenta nueva merece cuidado
 FACTOR_ATIPICO_BAJO = 0.6  # por debajo del 60 % de la mediana (con >= 5 anuncios) es sospechoso
 
 
+def validar_url_http(url: str, dominios: tuple[str, ...] = ()) -> str:
+    """Comprueba que la URL use http(s) con un dominio real y, opcionalmente, permitido."""
+    limpia = url.strip()
+    if not limpia or any(c.isspace() for c in limpia):
+        raise ValueError("La URL no es válida.")
+    p = urlparse(limpia)
+    host = (p.hostname or "").lower()
+    if p.scheme not in {"http", "https"} or not host or "." not in host:
+        raise ValueError("La URL debe ser una dirección http:// o https:// válida con dominio.")
+    if p.username is not None or "\\" in p.netloc:
+        raise ValueError("La URL no puede incluir credenciales ni un dominio ambiguo.")
+    try:
+        puerto = p.port
+    except ValueError:
+        raise ValueError("El puerto de la URL no es válido.") from None
+    if puerto == 0 or p.netloc.endswith(":"):
+        raise ValueError("El puerto de la URL no es válido.")
+    if dominios and not any(host == d or host.endswith("." + d) for d in dominios):
+        permitidos = ", ".join(dominios)
+        raise ValueError(f"La URL debe pertenecer a: {permitidos}.")
+    return limpia
+
+
 class Anuncio(BaseModel):
     """Un anuncio visto en el mercado."""
 
-    precio: float = Field(gt=0, description="Precio del artículo en euros, sin envío ni comisión")
+    precio: float = Field(
+        gt=0, allow_inf_nan=False, description="Precio del artículo en euros, sin envío ni comisión"
+    )
     titulo: str = ""
     estado: str | None = None
     valoraciones: int | None = Field(
@@ -32,13 +58,19 @@ class Anuncio(BaseModel):
     ventas_vendedor: int | None = Field(None, ge=0, description="Ventas que muestra su perfil")
 
 
-def _grupo(anuncios: list[Anuncio], min_valoraciones: int) -> dict | None:
+def umbral_precio_bajo(anuncios: list, min_valoraciones: int) -> float:
+    precios = [a.precio for a in anuncios if (a.valoraciones or 0) >= min_valoraciones]
+    return median(precios) * FACTOR_ATIPICO_BAJO if len(precios) >= 5 else 0
+
+
+def resumir_grupo(anuncios: list, min_valoraciones: int) -> dict | None:
+    """Resumen estadístico de un grupo de anuncios con protección de mínimo ante gancho."""
     if not anuncios:
         return None
     precios = sorted(a.precio for a in anuncios)
     mediana = median(precios)
     p25 = quantiles(precios, n=4, method="inclusive")[0] if len(precios) > 1 else precios[0]
-    umbral_atipico = mediana * FACTOR_ATIPICO_BAJO if len(precios) >= 5 else 0
+    umbral_atipico = umbral_precio_bajo(anuncios, min_valoraciones)
     con_resenas = [a for a in anuncios if (a.valoraciones or 0) >= min_valoraciones]
     candidatos = [a for a in con_resenas if a.precio >= umbral_atipico]
     atipicos_minimo = len(con_resenas) - len(candidatos)
@@ -86,15 +118,15 @@ def confianza(a: Anuncio) -> Literal["alta", "media", "baja", "desconocida"]:
     return "media"
 
 
-def _alertas(anuncios: list[Anuncio]) -> list[dict]:
+def _alertas(anuncios: list[Anuncio], min_valoraciones: int) -> list[dict]:
     """Señales para mirar un anuncio con cuidado. Siguen contando en las medias."""
     if not anuncios:
         return []
-    centro = median(a.precio for a in anuncios)
+    umbral = umbral_precio_bajo(anuncios, min_valoraciones)
     alertas = []
     for a in anuncios:
         motivos = []
-        if len(anuncios) >= 5 and a.precio < centro * FACTOR_ATIPICO_BAJO:
+        if a.precio < umbral:
             motivos.append("precio muy por debajo del resto")
         if a.nota_vendedor is not None and a.nota_vendedor < 4:
             motivos.append("vendedor con nota baja")
@@ -148,13 +180,13 @@ def analizar(
     usados = [a for a in validos if a.estado and a.estado not in nuevos]
     sin_usar = [a for a in validos if a.estado in nuevos]
     grupos = {
-        "todos": _grupo(validos, min_valoraciones),
-        "usados": _grupo([a for a in usados if not a.con_extras], min_valoraciones),
-        "usados_con_extras": _grupo([a for a in usados if a.con_extras], min_valoraciones),
-        "nuevos": _grupo([a for a in sin_usar if not a.con_extras], min_valoraciones),
-        "nuevos_con_extras": _grupo([a for a in sin_usar if a.con_extras], min_valoraciones),
-        "vendedores_fiables": _grupo([a for a in validos if confianza(a) == "alta"], min_valoraciones),
-        "vendidos": _grupo(vendidos, min_valoraciones),
+        "todos": resumir_grupo(validos, min_valoraciones),
+        "usados": resumir_grupo([a for a in usados if not a.con_extras], min_valoraciones),
+        "usados_con_extras": resumir_grupo([a for a in usados if a.con_extras], min_valoraciones),
+        "nuevos": resumir_grupo([a for a in sin_usar if not a.con_extras], min_valoraciones),
+        "nuevos_con_extras": resumir_grupo([a for a in sin_usar if a.con_extras], min_valoraciones),
+        "vendedores_fiables": resumir_grupo([a for a in validos if confianza(a) == "alta"], min_valoraciones),
+        "vendidos": resumir_grupo(vendidos, min_valoraciones),
     }
 
     avisos: list[str] = []
@@ -186,7 +218,7 @@ def analizar(
         "valoraciones_solo_para_minimo": valoraciones_solo_para_minimo,
         **grupos,
         "confianza_vendedores": dict(Counter(confianza(a) for a in validos)),
-        "alertas": _alertas(validos),
+        "alertas": _alertas(validos, min_valoraciones),
         "descartados": {k: v for k, v in descartes.items() if v},
         "avisos": avisos,
     }
