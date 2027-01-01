@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 import tempfile
 import time
 from contextlib import contextmanager
@@ -14,6 +15,15 @@ API = "https://connect.wallapop.com"
 PORTAL = "https://iam.wallapop.com/realms/wallapop-connect/auth"
 TOKEN_URL = "https://iam.wallapop.com/realms/wallapop-connect/protocol/openid-connect/token"
 AGENTE = "wallapop-mcp/0.1"
+_ID_VALIDO = re.compile(r"^[A-Za-z0-9._-]+$")
+_ACCIONES = {"reserve", "unreserve", "sold"}
+
+
+def _segmento(valor: str, nombre: str) -> str:
+    limpio = valor.strip()
+    if not limpio or limpio in {".", ".."} or not _ID_VALIDO.fullmatch(limpio):
+        raise ErrorWallapop(f"El identificador de {nombre} no es válido.")
+    return limpio
 
 
 class ErrorWallapop(Exception):
@@ -131,7 +141,8 @@ class Wallapop:
         return self._pedir("GET", "/items/categories")["categories"]
 
     def atributos(self, categoria: str) -> list[dict]:
-        return self._pedir("GET", f"/items/categories/{categoria}/attributes")["attributes"]
+        cat = _segmento(categoria, "categoría")
+        return self._pedir("GET", f"/items/categories/{cat}/attributes")["attributes"]
 
     def limites(self) -> list[dict]:
         return self._pedir("GET", "/items/limits")["limits"]
@@ -140,24 +151,30 @@ class Wallapop:
         return self._pedir("GET", "/items", params={"since": desde} if desde else None)
 
     def ver(self, item: str) -> dict:
-        return self._pedir("GET", f"/items/{item}")
+        ident = _segmento(item, "anuncio")
+        return self._pedir("GET", f"/items/{ident}")
 
     def crear(self, cuerpo: dict) -> str:
         return self._pedir("POST", "/items", json=cuerpo)["id"]
 
     def anadir_foto(self, item: str, url: str, orden: int) -> None:
-        self._pedir("POST", f"/items/{item}/images", json={"url": url, "order": orden})
+        ident = _segmento(item, "anuncio")
+        self._pedir("POST", f"/items/{ident}/images", json={"url": url, "order": orden})
 
     def cambiar_precio(self, item: str, precio: float) -> float:
         """El PUT pide el anuncio completo, así que se reenvía todo lo que ya tenía."""
-        actual = self.ver(item)
+        ident = _segmento(item, "anuncio")
+        actual = self.ver(ident)
         campos = ("category_leaf_id", "title", "description", "attributes", "hashtags", "delivery")
         cuerpo = {"item": {k: actual[k] for k in campos if actual.get(k) is not None}}
         cuerpo["item"]["price"] = {"cash_amount": precio, "currency": "EUR"}
         if actual.get("stock"):
             cuerpo["stock"] = actual["stock"]
-        self._pedir("PUT", f"/items/{item}", json=cuerpo)
+        self._pedir("PUT", f"/items/{ident}", json=cuerpo)
         return actual["price"]["cash_amount"]
 
     def accion(self, item: str, accion: str) -> None:
-        self._pedir("PUT", f"/items/{item}/{accion}")
+        ident = _segmento(item, "anuncio")
+        if accion not in _ACCIONES:
+            raise ErrorWallapop("Acción no válida sobre el anuncio.")
+        self._pedir("PUT", f"/items/{ident}/{accion}")

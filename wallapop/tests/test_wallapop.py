@@ -209,3 +209,19 @@ def test_fotos_invalidas_bloquean_publicacion_y_subida_antes_de_llamar_api(monke
     with pytest.raises(server.ToolError):
         server.anadir_fotos("abc", fotos)
     assert llamadas == []
+
+
+@pytest.mark.parametrize("malo", ["../../users/me#", "a/b", "..", ".", "id?x=1", "id con espacio", ""])
+def test_ids_con_rutas_o_caracteres_invalidos_se_rechazan(monkeypatch, malo):
+    w, llamadas = falso(monkeypatch, lambda req: pytest.fail("No debe llamar a Wallapop"))
+    with pytest.raises(ErrorWallapop, match="no es válido"):
+        w.atributos(malo)
+    with pytest.raises(ErrorWallapop, match="no es válido"):
+        w.ver(malo)
+    with pytest.raises(ErrorWallapop, match="no es válido"):
+        w.anadir_foto(malo, "https://x.es/1.jpg", 1)
+    with pytest.raises(ErrorWallapop, match="no es válido"):
+        w.cambiar_precio(malo, 25)
+    with pytest.raises(ErrorWallapop, match="no es válido"):
+        w.accion(malo, "sold")
+    assert llamadas == []

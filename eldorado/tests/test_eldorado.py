@@ -569,3 +569,23 @@ def test_comision_personalizada_no_puede_consumir_el_saldo(porcentaje, minimo):
         assert r["precio_para_no_perder_al_retirar"] == minimo
     r = server.calcular_beneficio(minimo, **opciones)
     assert r["retirable"] and r["neto_al_retirar"] == 0.01
+
+
+@pytest.mark.parametrize("desc", [
+    "Cuenta D4 EUW pass\u200bword: secreto123",
+    "Cuenta D4 EUW pass/user: abc/123",
+    "Cuenta D4 EUW contraseña - MiClave123",
+])
+def test_borrador_bloquea_evasiones_con_caracteres_invisibles_y_guion(desc):
+    with pytest.raises(ValidationError):
+        Borrador(titulo="EUW Diamond IV 60 skins", descripcion=desc, precio=49)
+
+
+@pytest.mark.parametrize("titulo", [
+    "EUW D4 Battle Pass - Included",
+    "EUW D4 Game Pass - Active",
+    "EUW D4 Season Pass - Unlocked",
+])
+def test_borrador_permite_titulos_con_battle_pass_y_game_pass(titulo):
+    b = Borrador(titulo=titulo, descripcion="Cuenta subida a mano con 60 skins.", precio=49)
+    assert b.titulo == titulo

@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Eldorado · Preparar oferta",
+  "version": "0.1.0",
+  "description": "Revisa y rellena los datos públicos de tu borrador en Eldorado. La publicación es manual.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2IpdmLushW+QlhQMcvqWhAoWlk4XcMeZZ/MMcNyjjHPNhVc1+XjZSfWaDv1blV2jNU6BQGET4ze+kKS3b/FoefOYobCM1xz7R0YWtTa1P4RtF+/aF1XNSpYjS3jEZglEN+E1sblcAN7lWM0uwOV+R52vX5SwVq7jC1NUeLxiGP3HNLLwm5fLZqu+/mwDvrxRmXHSoIJrtSg3fnCKmjmEiL9eqnz4C27z9BeQfMeNEyqaKZs4OxQQ1kfM1iSls+5CouZvq9kXc3uGUGWcI8GylFKATHTR+hhybeHjQcFzVwQD4flkJIASP3C/fG5IYCaKYOSAASSh488HoerRMz0njQIDAQAB",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Revisar borrador de Eldorado"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ]
+}

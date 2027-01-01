@@ -1,0 +1,21 @@
+{
+  "manifest_version": "0.3",
+  "name": "eldorado-local",
+  "display_name": "Eldorado · Windows",
+  "version": "0.1.0",
+  "description": "Lector local de LoL y puente temporal de borradores para Chrome.",
+  "author": {"name": "Damián"},
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.cjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.cjs"]
+    }
+  },
+  "tools": [
+    {"name":"leer_inventario_lol","description":"Lee estadísticas e inventario de la sesión de LoL abierta en Windows."},
+    {"name":"abrir_borrador_eldorado","description":"Abre Chrome y ofrece un borrador por ID a la extensión durante cinco minutos."}
+  ],
+  "compatibility": {"platforms":["win32"]}
+}

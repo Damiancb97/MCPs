@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from ventas_comun.almacen import Almacen
 from ventas_comun.precios import validar_url_http
 
+from .inventario import InventarioLoL, Plazo, a_usd, textos
 from .precios import (
     TIPO_CAMBIO_USD_EUR_DEFECTO,
     AnuncioCuenta,
@@ -41,7 +42,17 @@ mcp = MCPServer(
         "ningún campo del borrador; las credenciales de entrega se meten solo en el panel de Eldorado.\n"
         "- Distingue siempre entre og_email (correo original de creación), correo_sin_verificar "
         "(unverified), acceso_completo (full access) y sin_acceso.\n"
-        "- No inventes rango, servidor, cola, skins, esencia azul ni tipo de correo: pregúntalo.\n"
+        "- El MCP funciona por SSH sin instalación adicional en Windows. No controla el PC. "
+        "Si el usuario solicita leer el inventario y tienes acceso local autorizado, toma solo "
+        "las estadísticas visibles del cliente de LoL. También puedes usar capturas recortadas "
+        "o datos del usuario. No inventes datos ausentes ni pidas acceso remoto.\n"
+        "- Usa valorar_cuenta con los anuncios disponibles, sin nivel ni lp. Con el precio acordado, "
+        "crear_borrador_lol guarda el borrador y devuelve campos en una sola llamada. "
+        "Si el usuario pide rellenar la web y ya dispones de navegador autorizado, usa solo campos "
+        "en el formulario de cuentas de League of Legends de https://www.eldorado.gg/. "
+        "Respeta los valores existentes. Deja imágenes, tipo de correo, credenciales y envío final "
+        "al usuario. Si no tienes navegador, muestra los campos para copiar. No marques el borrador "
+        "como publicado por el hecho de prepararlo.\n"
         "- Las comisiones de Eldorado (venta y retirada) son orientativas y conviene confirmarlas "
         "en el panel antes de publicar."
     ),
@@ -64,21 +75,28 @@ _PATRON_CLAVE_SENSIBLE = re.compile(
 )
 _EMAIL_EN_TEXTO = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _CREDENCIAL_EN_TEXTO = re.compile(
-    r"\b(?:password|passwd|pass|pwd|contrase[nñ]a|clave|usuario|username|login|email|correo|"
-    r"(?:riot|account)[_\s.-]*id|token|2fa|otp|secret|credencial|recovery)\s*[:=]\s*\S+",
+    r"\b(?:password|passwd|pass|pwd|contrasena|clave|usuario|username|user|login|email|correo|"
+    r"(?:riot|account)[_\s.-]*id|token|2fa|otp|secret|credencial|recovery)"
+    r"(?:\s*/\s*(?:password|passwd|pass|pwd|contrasena|clave|usuario|username|user|login|email|correo))?"
+    r"(?:\s*[:=]\s*|\s+-\s+)\S+",
     re.IGNORECASE,
 )
 
 
 def _sin_tildes(texto: str) -> str:
     return "".join(
-        c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c)
+        c for c in unicodedata.normalize("NFKD", texto)
+        if not unicodedata.combining(c) and unicodedata.category(c) != "Cf"
     ).lower()
+
+
+_PASES_JUEGO = re.compile(r"\b(?:battle|game|season|event)\s+pass\b", re.IGNORECASE)
 
 
 def _validar_sin_credenciales_texto(texto: str, campo: str) -> None:
     normalizado = _sin_tildes(texto)
-    if _EMAIL_EN_TEXTO.search(normalizado) or _CREDENCIAL_EN_TEXTO.search(normalizado):
+    sin_pases = _PASES_JUEGO.sub(" ", normalizado)
+    if _EMAIL_EN_TEXTO.search(normalizado) or _CREDENCIAL_EN_TEXTO.search(sin_pases):
         raise ValueError(
             f"El campo '{campo}' parece incluir un correo o credenciales de acceso. "
             "Nunca guardes contraseñas ni correos en borradores; introdúcelos solo en el panel de Eldorado."
@@ -89,14 +107,15 @@ class Borrador(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, hide_input_in_errors=True, allow_inf_nan=False)
 
     juego: str = Field("League of Legends", min_length=2, max_length=60)
-    titulo: str = Field(min_length=5, max_length=120)
-    descripcion: str = Field(min_length=10, max_length=3000)
+    titulo: str = Field(min_length=5, max_length=160)
+    descripcion: str = Field(min_length=10, max_length=2000)
     precio: float = Field(gt=0, le=20000)
     moneda: Moneda = "EUR"
-    servidor: str | None = Field(None, description="Ej. EUW, EUNE, NA")
-    rango: str | None = Field(None, description="Ej. Unranked, Diamond IV, Master")
+    servidor: str | None = Field(None, max_length=40, description="Ej. EUW, EUNE, NA")
+    rango: str | None = Field(None, max_length=80, description="Ej. Unranked, Diamond IV, Master")
     cola: ColaLoL | None = Field(None, description="'Solo/Duo' o 'Flex'")
     nivel: int | None = Field(None, ge=1)
+    lp: int | None = Field(None, ge=0)
     campeones: int | None = Field(None, ge=0)
     skins: int | None = Field(None, ge=0)
     skins_raras: bool = False
@@ -349,6 +368,61 @@ def guardar_borrador(borrador: Borrador, borrador_id: int | None = None) -> dict
     a = _almacen()
     r = a.editar(borrador_id, datos) if borrador_id is not None else a.crear(datos)
     return _con_pendientes(r)
+
+
+@mcp.tool(annotations=LOCAL)
+@_errores
+def crear_borrador_lol(
+    inventario: InventarioLoL,
+    precio: Annotated[float, Field(gt=0, le=20000, allow_inf_nan=False)],
+    moneda: Moneda,
+    tipo_cambio_usd_eur: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None,
+    plazo: Plazo | None = None,
+) -> dict:
+    """Guarda el borrador en inglés y devuelve los campos públicos del formulario. Nunca publica.
+
+    Usa las estadísticas verificadas de la cuenta, sin identificadores. Basta con servidor y rango.
+    Omite los datos desconocidos. Para EUR indica un cambio actualizado (euros por USD).
+    Usa solo la clave campos para rellenar la oferta. Correo, imágenes y publicación son manuales.
+    """
+    titulo, descripcion = textos(inventario)
+    precio_usd = float(a_usd(precio, moneda, tipo_cambio_usd_eur))
+    borrador = Borrador(
+        **inventario.model_dump(), titulo=titulo, descripcion=descripcion,
+        precio=precio_usd, moneda="USD",
+        entrega_instantanea=plazo == "Instant", tiempo_entrega=plazo,
+    )
+    campos = _campos_publicos(borrador)
+    guardado = _almacen().crear(borrador.model_dump())
+    return {**_con_pendientes(guardado), "campos": campos}
+
+
+@mcp.tool(annotations=LEE)
+@_errores
+def preparar_publicacion(
+    borrador_id: int,
+    tipo_cambio_usd_eur: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None,
+) -> dict:
+    """Recupera los campos públicos del formulario sin duplicar el borrador ni publicarlo."""
+    guardado = _almacen().ver(borrador_id)
+    if guardado["estado_publicacion"] != "borrador":
+        raise ValueError("Solo se pueden preparar borradores sin publicar.")
+    campos = _campos_publicos(Borrador.model_validate(guardado), tipo_cambio_usd_eur)
+    return {"id": borrador_id, "campos": campos}
+
+
+def _campos_publicos(b: Borrador, tipo_cambio_usd_eur: float | None = None) -> dict:
+    if b.juego.casefold() != "league of legends" or not b.servidor or not b.rango:
+        raise ValueError("Se necesita un borrador de League of Legends con servidor y rango.")
+    campos = b.model_dump(include={
+        "juego", "titulo", "descripcion", "servidor", "rango", "cola", "lp", "nivel",
+        "campeones", "skins", "esencia_azul", "rp", "winrate_pct", "tiempo_entrega",
+    }, exclude_none=True)
+    campos["juego"] = "League of Legends"
+    if b.entrega_instantanea:
+        campos["tiempo_entrega"] = "Instant"
+    campos["precio_usd"] = a_usd(b.precio, b.moneda, tipo_cambio_usd_eur)
+    return campos
 
 
 @mcp.tool(annotations=LEE)

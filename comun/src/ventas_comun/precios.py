@@ -8,7 +8,7 @@ from statistics import mean, median, quantiles
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 CARO = 200  # euros a partir de los que una cuenta nueva merece cuidado
 FACTOR_ATIPICO_BAJO = 0.6  # por debajo del 60 % de la mediana (con >= 5 anuncios) es sospechoso
@@ -39,6 +39,8 @@ def validar_url_http(url: str, dominios: tuple[str, ...] = ()) -> str:
 
 class Anuncio(BaseModel):
     """Un anuncio visto en el mercado."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
 
     precio: float = Field(
         gt=0, allow_inf_nan=False, description="Precio del artículo en euros, sin envío ni comisión"

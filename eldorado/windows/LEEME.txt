@@ -1,0 +1,61 @@
+ELDORADO · WINDOWS
+Lector local de LoL y asistente de formulario para Chrome
+
+Antes de empezar
+Riot prohíbe incluso ofrecer una cuenta en venta (apartado 1.5).
+https://www.riotgames.com/es/terms-of-service-ES
+El lector usa una interfaz local de Riot sin soporte oficial para
+aplicaciones de terceros. Puede dejar de funcionar tras una actualización.
+La integración se ha probado con datos de ejemplo. No publica anuncios.
+
+Instalación en tu Windows
+1. Descomprime este ZIP en una carpeta que vayas a conservar.
+2. En Claude Desktop abre eldorado-local.mcpb para instalar Eldorado · Windows.
+   Este complemento se ejecuta en el PC. No lo instales en el servidor.
+3. Conserva el MCP Eldorado de Ubuntu. Si ya está instalado, cierra Claude
+   por completo y vuelve a abrirlo para recargar las herramientas.
+   Si te falta, instala también eldorado-servidor.mcpb.
+4. Abre chrome://extensions en Chrome y activa el modo de desarrollador.
+   Pulsa "Cargar descomprimida" y selecciona la subcarpeta chrome.
+   Fija "Eldorado · Preparar oferta" en la barra de herramientas.
+5. Se usa el mismo servidor y la misma clave SSH que en tu conexión actual.
+   En Windows deben funcionar OpenSSH y la conexión al servidor por tu red
+   privada. La clave del servidor tiene que ser conocida por OpenSSH.
+   No autorices excepciones de certificado ni envíes claves por el chat.
+
+Primera prueba
+Abre el cliente de League of Legends, inicia sesión y espera a que cargue.
+Pide al asistente "Lee mi inventario de LoL en Solo/Duo y enséñame
+solo los datos confirmados y los pendientes. No crees un borrador."
+El lector devuelve datos agregados. Si faltan nivel, rango o región,
+vuelve a intentarlo o verifica esos datos antes de crear una ficha.
+
+Preparación de una oferta
+Con el precio elegido, el asistente puede usar crear_borrador_lol y
+abrir_borrador_eldorado. Para euros debe indicar el cambio de USD a EUR.
+Sin datos de mercado, el MCP no inventa una valoración. Si aún no tienes
+precio, revisa primero los comparables. El precio final de la ficha es USD.
+La primera vez se abre Eldorado.gg. Inicia sesión tú y ve a Sell, Accounts,
+League of Legends. Los vendedores deben estar verificados.
+Abre la extensión de Chrome. Comprueba el número de borrador, los datos
+y el importe. Marca "Recordar la ruta" para abrir directamente el formulario
+la próxima vez si su ruta es compatible. Solo se conserva la ruta, sin
+parámetros ni fragmentos. Pulsa "Rellenar campos vacíos".
+No se reemplazan valores existentes. Revisa los campos que falten. En
+formularios por pasos, repite el botón. Para controles personalizados
+o no reconocidos, usa "Copiar" junto al dato y pégalo en el formulario.
+Cierra la conexión local antes de añadir imágenes, tipo de correo y datos
+de entrega. Las credenciales y la publicación son exclusivamente manuales.
+No uses el correo personal ni imágenes que revelen datos privados.
+
+Si algo falla
+- La ficha está disponible durante cinco minutos. Para renovarla vuelve
+  a pedir "Abre el borrador número ... en Chrome". No hace falta duplicarlo.
+- Si no se abre el formulario, entra desde el menú Sell. Puedes borrar
+  la ruta guardada eliminando %LOCALAPPDATA%\EldoradoLocal\formulario.txt.
+- Si no aparece la extensión, comprueba que la has instalado en el perfil
+  de Chrome que estás usando. El acceso es temporal y requiere pulsarla.
+- Si falla la conexión, comprueba primero preparar_publicacion en el MCP
+  del servidor. Después revisa SSH y que el puerto local 39741 esté libre.
+- Para desinstalar, quita el complemento local en Claude y la extensión en
+  Chrome. No se instala ningún servicio de inicio ni se abre acceso remoto.

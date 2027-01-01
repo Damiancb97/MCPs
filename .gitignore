@@ -5,3 +5,6 @@ __pycache__/
 token.json
 .env
 *.mcpb
+
+node_modules/
+/eldorado/windows/dist/

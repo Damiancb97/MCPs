@@ -1,4 +1,4 @@
-"""Verifica el contrato real de las nueve herramientas sin tocar datos del usuario."""
+"""Verifica el contrato real de las herramientas sin tocar datos del usuario."""
 
 import asyncio
 import json
@@ -42,6 +42,16 @@ async def _comprobar_servidor(tmp_path):
             assert rechazo.is_error
         assert await llamar("listar_borradores") == []
         cuenta = dict(servidor="EUW", rango="D4", skins=60, rp=0, esencia_azul=60000, cola="Solo/Duo")
+        inventario = dict(cuenta, nivel=187, lp=42, campeones=126)
+        nuevo = await llamar("crear_borrador_lol", inventario=inventario, precio=46, moneda="EUR",
+                             tipo_cambio_usd_eur=0.92, plazo="1 hour")
+        assert nuevo["falta_por_decidir"] == ["tipo_correo"]
+        vista = await llamar("preparar_publicacion", borrador_id=nuevo["id"])
+        assert nuevo["campos"] == vista["campos"]
+        assert vista["campos"]["precio_usd"] == "50.00"
+        assert vista["campos"]["lp"] == 42
+        assert "tipo_correo" not in vista["campos"]
+        await llamar("eliminar_borrador", borrador_id=nuevo["id"])
         anuncio = dict(cuenta, precio=40, valoraciones=2)
         otros = [dict(servidor="EUW", rango="D4", precio=400, con_extras=True, valoraciones=2),
                  dict(anuncio, servidor="NA", moneda="USD")]

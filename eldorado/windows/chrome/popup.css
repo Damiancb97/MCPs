@@ -1,0 +1,10 @@
+*{box-sizing:border-box}body{width:374px;margin:0;padding:20px;font:14px/1.45 system-ui;color:#192838;background:#f7f9fa}
+header,.fila{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{color:#14584f;font-weight:800;letter-spacing:1.6px}small{letter-spacing:0;font-weight:600;background:#dcedea;padding:4px 8px;border-radius:6px}
+h1{font-size:23px;margin:12px 0 6px}p,label{color:#455466;font-size:13px;margin:8px 0 13px}
+button{border:0;border-radius:8px;cursor:pointer;background:#115f54;color:white;font:600 14px system-ui;padding:11px;width:100%}
+button:disabled{opacity:.6;cursor:default}#datos{border:1px solid #dfe4ea;border-radius:10px;background:white;margin:12px 0;max-height:215px;overflow:auto}
+.fila{padding:9px 11px;border-bottom:1px solid #edf0f1;white-space:pre-wrap;overflow-wrap:anywhere}
+.fila b{display:block;color:#59697a;font-size:11px;letter-spacing:.4px;text-transform:uppercase}
+.fila button,#fin{color:#14584f;background:#e4efed;font-size:12px;padding:6px 9px}.fila button{width:auto}button:hover{filter:brightness(.95)}
+#resultado{color:#0e584e;font-weight:600}label{display:flex;align-items:center;gap:4px}

@@ -6,11 +6,43 @@ Ayuda a valorar cuentas de juegos (como League of Legends) y preparar ofertas en
 |---|---|
 | `analizar_precios` | Media, mediana y mínimo de ofertas de cuentas, sin mezclar juegos ni monedas y separando `sin_extras`, `con_extras`, `unranked`, `rankeadas`, `por_rango`, `por_tipo_correo`, `entrega_instantanea` y `vendidos` |
 | `valorar_cuenta` | Valora una cuenta concreta filtrando solo comparables compatibles (juego, servidor, rango, cola, banda de skins y RP), con similitud, rango recomendado y beneficio estimado |
+| `crear_borrador_lol` | Genera título y descripción en inglés, guarda el borrador en USD y devuelve los campos públicos |
+| `preparar_publicacion` | Devuelve la vista previa de los campos públicos que Chrome puede rellenar |
 | `historial_precios` | Estudios y valoraciones anteriores |
 | `calcular_beneficio` | Aplica la comisión por juego, convierte los cargos y mínimos de retirada de USD a EUR y estima el precio del comprador |
 | `guardar_borrador`, `listar_borradores` | Ofertas preparadas sin credenciales (con filtro opcional por estado) |
 | `revisar_borrador` | Recupera un borrador por ID y señala si faltan servidor, rango, `tipo_correo` o `tiempo_entrega` |
 | `marcar_borrador`, `eliminar_borrador` | Marca un borrador como `borrador`, `publicado` (URL validada de `eldorado.gg`) o `vendido`, o lo elimina atómicamente |
+
+## Uso recomendado con el MCP existente por SSH
+
+Conserva la conexión actual y vuelve a conectarte para que el asistente descubra las herramientas nuevas. No hace falta instalar el complemento de Windows para preparar y recuperar borradores.
+
+- Con el servidor, rango y precio acordado, llama a `crear_borrador_lol`. Incluye solo los datos adicionales que hayas podido verificar. Un saldo de cero se conserva y un saldo desconocido se omite.
+- La respuesta contiene el ID y `campos`, la lista de datos públicos para el formulario. Para retomar un borrador existente usa `preparar_publicacion` con su ID.
+- La conexión SSH inicia el proceso en Ubuntu. Para consultar el cliente de LoL o rellenar Chrome en Windows, el asistente necesita herramientas locales autorizadas para cada aplicación. Cuando no están disponibles, se pueden aportar capturas recortadas sin datos sensibles y copiar los campos devueltos. El MCP no publica ni maneja credenciales.
+
+## Integración opcional con el cliente de LoL y Chrome en Windows
+
+[Instrucciones de instalación](windows/LEEME.txt). El complemento local funciona junto al MCP remoto de Ubuntu. Este chat y un proceso SSH remoto por sí solos no pueden leer el cliente de Windows.
+
+1. `leer_inventario_lol(cola="Solo/Duo")` o `Flex` utiliza la sesión iniciada del cliente mediante [league-connect](https://github.com/junlarsen/league-connect). Hace consultas GET al perfil actual, región, clasificación, saldos, campeones y skins. Verifica al terminar que sigue abierta la misma cuenta. No devuelve identificadores de jugador, nombres, respuestas completas ni secretos. La colección se resume en cantidades. No infiere rareza, MMR ni propiedad de skins a partir de partidas.
+2. Revisa `sin_verificar`. Para `valorar_cuenta` pasa los atributos compatibles del inventario y los anuncios aportados. El nivel y los LP son descriptivos. Si no hay comparables, acuerda un precio en vez de calcularlo sin muestra.
+3. `crear_borrador_lol` recibe `inventario`, `precio`, `moneda` y opcionalmente `plazo`. Exige cambio explícito para EUR y guarda el precio convertido en USD. El título tiene un máximo de 160 caracteres y la descripción de 2.000. [Guía del formulario de Eldorado](https://support.eldorado.gg/en/articles/8409002-sell-an-account).
+4. `abrir_borrador_eldorado(borrador_id=...)` en Windows obtiene exclusivamente `preparar_publicacion` por SSH, abre Chrome y ofrece una vista previa durante cinco minutos. La extensión comprueba la pestaña activa al pulsarla. Elige «Rellenar campos vacíos». Los valores ya presentes y los controles ambiguos se dejan para revisión. No pulsa botones de envío. Imágenes, tipo de correo, datos privados y publicación se completan fuera del MCP.
+5. Tras la revisión usa «Cerrar conexión local». La extensión no registra un servicio en segundo plano. El puente usa HTTP en `127.0.0.1:39741` y comprueba el origen de la extensión. Esa comprobación limita páginas web, pero un programa local podría imitar las cabeceras. Por eso el puente admite exclusivamente campos públicos. Si optas por recordar la ruta se guarda sin parámetros en `%LOCALAPPDATA%\EldoradoLocal\formulario.txt`.
+
+Riot [prohíbe ofrecer y transferir cuentas](https://www.riotgames.com/es/terms-of-service-ES) y no da soporte oficial a la [League Client API para terceros](https://developer.riotgames.com/docs/lol#league-client-api). Su documentación pide registrar las aplicaciones que emplean esta interfaz en el portal de desarrolladores. Esta integración es experimental. No presupone autorización de Riot.
+
+### Construcción y pruebas locales
+
+Usa Node 20 o posterior, npm, zip y el entorno de Python de Eldorado. En el directorio `eldorado/windows`:
+
+    npm ci --ignore-scripts
+    npx playwright-core install chromium
+    npm test
+
+Para reutilizar un Chromium instalado indica su ejecutable en `CHROME_BIN`. El comando `npm run build` genera `dist/Eldorado-Windows.zip` y ambos MCPB. El paquete local incluye las dependencias de ejecución. Las pruebas utilizan respuestas ficticias y un formulario simulado en Chromium. No acceden a una cuenta real ni prueban la conexión SSH desde Windows.
 
 ## Qué entra en una valoración
 

@@ -329,3 +329,10 @@ def test_migracion_estudios_y_borradores_es_atomica(tmp_path, monkeypatch):
     Almacen("prueba").guardar_estudio("LoL", {"media": 55})
     with sqlite3.connect(db) as c:
         assert c.execute("SELECT id FROM estudios").fetchall() == [(16,)]
+
+
+@pytest.mark.parametrize("valor", [float("inf"), float("-inf"), float("nan")])
+def test_anuncio_rechaza_infinito_y_nan(valor):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        Anuncio(precio=valor)

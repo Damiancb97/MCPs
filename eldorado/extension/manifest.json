@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "eldorado",
   "display_name": "Eldorado",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Valora cuentas de juegos por similitud, calcula comisiones reales y prepara ofertas para Eldorado.gg.",
   "long_description": "Se conecta por SSH a serverubuntu@100.66.70.87 y usa el MCP que está en ~/projects/MCPs/eldorado. Usa tu clave SSH. No incluyas credenciales de cuentas en los borradores.",
   "author": {
@@ -65,6 +65,14 @@
     {
       "name": "eliminar_borrador",
       "description": "Elimina un borrador local de forma atómica sin reutilizar su ID"
+    },
+    {
+      "name": "crear_borrador_lol",
+      "description": "Guarda el borrador en inglés y devuelve los campos públicos de la oferta en una llamada"
+    },
+    {
+      "name": "preparar_publicacion",
+      "description": "Recupera los campos públicos del borrador por su ID"
     }
   ],
   "compatibility": {
